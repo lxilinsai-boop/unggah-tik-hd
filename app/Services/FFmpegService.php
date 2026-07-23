@@ -3,58 +3,58 @@
 namespace App\Services;
 
 use App\Models\Video;
-use FFMpeg\FFProbe;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class FFmpegService
 {
-    private ?FFProbe $ffprobe = null;
-
-    private function ffprobe(): FFProbe
-    {
-        if (!$this->ffprobe) {
-            // Auto-detect: Linux Docker = 'ffprobe', Windows = config path
-            $path = PHP_OS_FAMILY === 'Windows'
-                ? config('services.ffprobe.path', 'ffprobe')
-                : 'ffprobe';
-            $this->ffprobe = FFProbe::create([
-                'ffprobe.binaries' => $path,
-            ]);
-        }
-        return $this->ffprobe;
-    }
-
+    /**
+     * Ambil info video via ffprobe exec (lebih reliable di Docker).
+     */
     public function getVideoInfo(string $filePath): array
     {
-        $probe   = $this->ffprobe();
-        $format  = $probe->format($filePath);
-        $streams = $probe->streams($filePath);
-        $duration = (float) $format->get('duration');
+        if (!file_exists($filePath)) {
+            throw new \Exception("File not found: $filePath");
+        }
 
+        $ffprobe = PHP_OS_FAMILY === 'Windows'
+            ? config('services.ffprobe.path', 'ffprobe')
+            : 'ffprobe';
+
+        $cmd = "\"$ffprobe\" -v quiet -print_format json -show_format -show_streams \"$filePath\" 2>&1";
+        $json = shell_exec($cmd);
+        $data = json_decode($json, true);
+
+        if (!$data || !isset($data['format'])) {
+            throw new \Exception("FFprobe failed to read file: $filePath");
+        }
+
+        $duration = (float) ($data['format']['duration'] ?? 0);
         $width = 0;
         $height = 0;
         $codec = '';
-        $fps = 0;
         $profile = '';
+        $fps = 0;
         $bitrate = 0;
 
-        foreach ($streams->videos() as $v) {
-            $width   = (int) $v->get('width');
-            $height  = (int) $v->get('height');
-            $codec   = $v->get('codec_name');
-            $profile = strtolower((string) $v->get('profile'));
-            $rfr = $v->get('r_frame_rate');
-            if ($rfr && str_contains($rfr, '/')) {
-                [$num, $den] = explode('/', $rfr);
-                $fps = $den > 0 ? round($num / $den) : 0;
+        foreach ($data['streams'] ?? [] as $stream) {
+            if (($stream['codec_type'] ?? '') === 'video') {
+                $width   = (int) ($stream['width'] ?? 0);
+                $height  = (int) ($stream['height'] ?? 0);
+                $codec   = $stream['codec_name'] ?? '';
+                $profile = strtolower($stream['profile'] ?? '');
+                $bitrate = (int) ($stream['bit_rate'] ?? 0);
+                $rfr = $stream['r_frame_rate'] ?? '';
+                if ($rfr && str_contains($rfr, '/')) {
+                    [$num, $den] = explode('/', $rfr);
+                    $fps = $den > 0 ? round($num / $den) : 0;
+                }
+                break;
             }
-            $bitrate = (int) $v->get('bit_rate');
-            break;
         }
 
         if ($bitrate === 0) {
-            $bitrate = (int) $format->get('bit_rate');
+            $bitrate = (int) ($data['format']['bit_rate'] ?? 0);
         }
 
         return [
@@ -70,23 +70,19 @@ class FFmpegService
     }
 
     /**
-     * Hitung resolusi target.
-     * SELALU upscale portrait ke 1080p width — TikTok jauh lebih sedikit
-     * kompres video 1080p dibanding video kecil.
+     * Hitung resolusi target — selalu 1080p untuk portrait.
      */
     private function calcTarget(int $w, int $h): array
     {
         $isPortrait = $h > $w;
 
         if ($isPortrait) {
-            // Portrait: SELALU ke 1080p width (TikTok preferred)
             if ($w >= 1080) return [$w, $h];
             $tw = 1080;
             $th = (int) round($h * 1080 / $w);
             $th -= $th % 2;
             return [$tw, $th];
         } else {
-            // Landscape: ke 1080p height
             if ($h >= 1080) return [$w, $h];
             $th = 1080;
             $tw = (int) round($w * 1080 / $h);
@@ -96,17 +92,7 @@ class FFmpegService
     }
 
     /**
-     * Optimasi video untuk TikTok — FOKUS KUALITAS & SMOOTHNESS.
-     *
-     * Parameter yang bikin video survive kompresi TikTok:
-     * - 1080p resolution (TikTok kurang kompres video 1080p)
-     * - H.264 High Profile (jarang di-reencode ulang TikTok)
-     * - CRF 20 (kualitas tinggi, bitrate cukup)
-     * - medium preset (encoding lebih halus dari fast)
-     * - tune film (optimal untuk video real-world, motion smooth)
-     * - Lanczos upscale (algoritma terbaik, tidak blur)
-     * - Unsharp sharpening (ketajaman bertahan setelah kompresi)
-     * - AAC 320kbps (audio maximum quality)
+     * Optimasi video untuk TikTok — pakai exec() langsung.
      */
     public function optimizeForTikTok(Video $video): bool
     {
@@ -117,14 +103,23 @@ class FFmpegService
         try {
             $video->update(['status' => 'processing']);
 
+            // Cek file exists
+            if (!file_exists($inputPath)) {
+                throw new \Exception("Input file not found: $inputPath");
+            }
+
+            // Pastikan output directory writable
+            $outputDir = dirname($outputPath);
+            if (!is_writable($outputDir)) {
+                chmod($outputDir, 0777);
+            }
+
             $info = $this->getVideoInfo($inputPath);
             [$tw, $th] = $this->calcTarget($info['width'], $info['height']);
 
             $ffmpeg = PHP_OS_FAMILY === 'Windows'
                 ? config('services.ffmpeg.path', 'ffmpeg')
                 : 'ffmpeg';
-            $input  = str_replace('\\', '/', $inputPath);
-            $output = str_replace('\\', '/', $outputPath);
 
             // Cek apakah perlu re-encode
             $needsReencode = $tw !== $info['width']
@@ -134,49 +129,51 @@ class FFmpegService
                            || $info['fps'] > 30;
 
             if (!$needsReencode) {
-                // Sudah optimal → stream copy
-                $cmd = "\"$ffmpeg\" -y -i \"$input\" "
+                // Stream copy — instant, no memory usage
+                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
                      . "-c copy -movflags +faststart "
-                     . "\"$output\" 2>&1";
+                     . "\"$outputPath\" 2>&1";
             } else {
-                // Build video filters
+                // Build filter
                 $filters = [];
                 if ($tw !== $info['width'] || $th !== $info['height']) {
-                    // Lanczos: algoritma upscale terbaik, detail tajam
                     $filters[] = "scale={$tw}:{$th}:flags=lanczos";
                 }
                 if ($info['fps'] > 30) {
                     $filters[] = "fps=30";
                 }
-                // Unsharp: ketajaman yang survive kompresi TikTok
-                $filters[] = "unsharp=5:5:1.0:5:5:0.0";
-
                 $vf = implode(',', $filters);
 
-                // FFmpeg command — OPTIMIZED FOR TIKTOK QUALITY & SMOOTHNESS
-                $cmd = "\"$ffmpeg\" -y -i \"$input\" "
-                     . "-vf \"$vf\" "
+                // FFmpeg command — hemat memory untuk Railway free tier
+                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
+                     . (!empty($vf) ? "-vf \"$vf\" " : "")
                      . "-c:v libx264 "
-                     . "-preset ultrafast "        // ultrafast: hemat memory
-                     . "-crf 28 "                  // kualitas bagus, hemat memory
+                     . "-preset ultrafast "
+                     . "-crf 28 "
                      . "-profile:v high "
                      . "-level 4.1 "
                      . "-c:a aac -b:a 192k "
                      . "-pix_fmt yuv420p "
                      . "-movflags +faststart "
-                     . "-threads 1 "               // 1 thread: hemat memory
-                     . "\"$output\" 2>&1";
+                     . "-threads 1 "
+                     . "\"$outputPath\" 2>&1";
             }
+
+            Log::info("FFmpeg cmd: $cmd");
 
             exec($cmd, $out, $code);
 
             if ($code !== 0) {
-                throw new \Exception('FFmpeg exit code ' . $code . ': ' . implode("\n", array_slice($out, -5)));
+                $errorMsg = implode("\n", array_slice($out, -10));
+                throw new \Exception("FFmpeg exit code $code: $errorMsg");
             }
 
             if (!file_exists($outputPath) || filesize($outputPath) === 0) {
                 throw new \Exception('Output file missing or empty');
             }
+
+            // Hapus input file untuk hemat storage
+            @unlink($inputPath);
 
             $video->update([
                 'optimized_name' => $outputName,

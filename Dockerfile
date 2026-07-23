@@ -32,10 +32,10 @@ WORKDIR /var/www/html
 # Copy project files
 COPY . .
 
-# Install dependencies
+# Install dependencies (no php-ffmpeg needed anymore)
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 
-# Create storage directories FIRST
+# Create storage directories
 RUN mkdir -p storage/app/videos \
     storage/logs \
     storage/framework/cache \
@@ -43,11 +43,11 @@ RUN mkdir -p storage/app/videos \
     storage/framework/views \
     bootstrap/cache
 
-# Set permissions AFTER creating directories
+# Set permissions
 RUN chmod -R 777 storage bootstrap/cache
 
-# Verify FFmpeg
-RUN ffmpeg -version | head -1
+# Verify FFmpeg installed
+RUN ffmpeg -version | head -1 && ffprobe -version | head -1
 
 # Expose port
 EXPOSE 8080
