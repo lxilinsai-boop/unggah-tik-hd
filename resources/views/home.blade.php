@@ -424,11 +424,11 @@
                         </div>
                         <div class="row small text-muted">
                             <div class="col-6">Codec: <strong class="text-white">H.264 High</strong></div>
-                            <div class="col-6">Audio: <strong class="text-white">AAC 320kbps</strong></div>
+                            <div class="col-6">Audio: <strong class="text-white">AAC 256kbps</strong></div>
                             <div class="col-6">FPS: <strong class="text-white">30</strong></div>
-                            <div class="col-6">Quality: <strong class="text-white">CRF 20</strong></div>
-                            <div class="col-6">Scale: <strong class="text-white">Lanczos 1080p</strong></div>
-                            <div class="col-6">Tune: <strong class="text-white">Film (Smooth)</strong></div>
+                            <div class="col-6">Quality: <strong class="text-white">CRF 18 (Asli)</strong></div>
+                            <div class="col-6">Resolusi: <strong class="text-white">Tetap Asli</strong></div>
+                            <div class="col-6">Sharpen: <strong class="text-white">Unsharp HD</strong></div>
                         </div>
                     </div>
 
