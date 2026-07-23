@@ -201,6 +201,7 @@
 <div class="container py-5">
     {{-- Hero Section --}}
     <div class="text-center mb-5">
+        <img src="/images/logo.jpg" alt="Unggah Tik HD" style="width:100px;height:100px;border-radius:50%;object-fit:cover;border:3px solid #FE2C55;margin-bottom:1rem;box-shadow:0 0 30px rgba(254,44,85,0.3);">
         <h1 class="hero-title">
             Unggah <span class="highlight">Tik HD</span>
         </h1>

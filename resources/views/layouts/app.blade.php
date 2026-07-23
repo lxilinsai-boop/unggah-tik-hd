@@ -400,9 +400,7 @@
         <div class="container">
             <div class="d-flex justify-content-between align-items-center">
                 <a href="{{ route('home') }}" class="navbar-brand">
-                    <div class="logo-icon">
-                        <i class="bi bi-play-fill"></i>
-                    </div>
+                    <img src="/images/logo.jpg" alt="Unggah Tik HD" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid #FE2C55;">
                     Unggah Tik HD
                 </a>
                 <div class="d-flex gap-3">
