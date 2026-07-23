@@ -419,17 +419,47 @@
 
                     {{-- FFmpeg Parameters Info --}}
                     <div class="info-box mb-4" style="background:rgba(254,44,85,0.05);border-color:rgba(254,44,85,0.2)">
-                        <div class="d-flex align-items-center mb-2">
+                        <div class="d-flex align-items-center mb-3">
                             <i class="bi bi-info-circle-fill text-danger me-2"></i>
-                            <strong>Parameter Optimasi TikTok</strong>
+                            <strong style="font-size:0.95rem">Parameter Optimasi TikTok</strong>
                         </div>
-                        <div class="row small text-muted">
-                            <div class="col-6">Codec: <strong class="text-white">H.264 (Copy)</strong></div>
-                            <div class="col-6">Audio: <strong class="text-white">AAC (Copy)</strong></div>
-                            <div class="col-6">FPS: <strong class="text-white">Tetap Asli</strong></div>
-                            <div class="col-6">Quality: <strong class="text-white">100% Asli</strong></div>
-                            <div class="col-6">Resolusi: <strong class="text-white">Tetap Asli</strong></div>
-                            <div class="col-6">Method: <strong class="text-white">No Compress</strong></div>
+                        <div class="row g-2">
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">Codec</span>
+                                </div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">H.264 (Copy)</div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">Audio</span>
+                                </div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">AAC (Copy)</div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">FPS</span>
+                                </div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">Tetap Asli</div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">Quality</span>
+                                </div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">100% Asli</div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">Resolusi</span>
+                                </div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">Tetap Asli</div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span style="color:#888;font-size:0.75rem">Method</span>
+                                </div>
+                                <div style="color:#22c55e;font-weight:600;font-size:0.85rem">No Compress</div>
+                            </div>
                         </div>
                     </div>
 
