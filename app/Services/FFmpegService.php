@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Storage;
 class FFmpegService
 {
     /**
-     * Ambil info video via ffprobe exec (lebih reliable di Docker).
+     * Ambil info video via ffprobe exec.
      */
     public function getVideoInfo(string $filePath): array
     {
@@ -30,12 +30,7 @@ class FFmpegService
         }
 
         $duration = (float) ($data['format']['duration'] ?? 0);
-        $width = 0;
-        $height = 0;
-        $codec = '';
-        $profile = '';
-        $fps = 0;
-        $bitrate = 0;
+        $width = 0; $height = 0; $codec = ''; $profile = ''; $fps = 0; $bitrate = 0;
 
         foreach ($data['streams'] ?? [] as $stream) {
             if (($stream['codec_type'] ?? '') === 'video') {
@@ -53,9 +48,7 @@ class FFmpegService
             }
         }
 
-        if ($bitrate === 0) {
-            $bitrate = (int) ($data['format']['bit_rate'] ?? 0);
-        }
+        if ($bitrate === 0) $bitrate = (int) ($data['format']['bit_rate'] ?? 0);
 
         return [
             'duration'   => sprintf('%02d:%02d', floor($duration / 60), floor($duration % 60)),
@@ -70,29 +63,15 @@ class FFmpegService
     }
 
     /**
-     * Hitung resolusi target — selalu 1080p untuk portrait.
-     */
-    private function calcTarget(int $w, int $h): array
-    {
-        $isPortrait = $h > $w;
-
-        if ($isPortrait) {
-            if ($w >= 1080) return [$w, $h];
-            $tw = 1080;
-            $th = (int) round($h * 1080 / $w);
-            $th -= $th % 2;
-            return [$tw, $th];
-        } else {
-            if ($h >= 1080) return [$w, $h];
-            $th = 1080;
-            $tw = (int) round($w * 1080 / $h);
-            $tw -= $tw % 2;
-            return [$tw, $th];
-        }
-    }
-
-    /**
-     * Optimasi video untuk TikTok — pakai exec() langsung.
+     * Optimasi video untuk TikTok — PERTAHANKAN KUALITAS ASLI.
+     *
+     * Strategi:
+     * - JANGAN upscale (resolusi tetap asli)
+     * - Re-encode ke H.264 High Profile (TikTok kurang kompres)
+     * - CRF 18 (near-lossless, kualitas asli terjaga)
+     * - fast preset (hemat memory Railway)
+     * - Unsharp filter (tajam & jernih)
+     * - Kalau sudah H.264 High + fps ≤30 → stream copy (100% kualitas asli)
      */
     public function optimizeForTikTok(Video $video): bool
     {
@@ -103,63 +82,56 @@ class FFmpegService
         try {
             $video->update(['status' => 'processing']);
 
-            // Cek file exists
             if (!file_exists($inputPath)) {
                 throw new \Exception("Input file not found: $inputPath");
             }
 
-            // Pastikan output directory writable
             $outputDir = dirname($outputPath);
-            if (!is_writable($outputDir)) {
-                chmod($outputDir, 0777);
-            }
+            if (!is_writable($outputDir)) chmod($outputDir, 0777);
 
             $info = $this->getVideoInfo($inputPath);
-            [$tw, $th] = $this->calcTarget($info['width'], $info['height']);
 
             $ffmpeg = PHP_OS_FAMILY === 'Windows'
                 ? config('services.ffmpeg.path', 'ffmpeg')
                 : 'ffmpeg';
 
             // Cek apakah perlu re-encode
-            $needsReencode = $tw !== $info['width']
-                           || $th !== $info['height']
-                           || $info['codec'] !== 'h264'
-                           || $info['profile'] !== 'high'
-                           || $info['fps'] > 30;
+            // Kalau sudah H.264 High Profile + fps ≤30 → stream copy (kualitas 100% asli)
+            $canCopy = $info['codec'] === 'h264'
+                    && $info['profile'] === 'high'
+                    && $info['fps'] <= 30;
 
-            if (!$needsReencode) {
-                // Stream copy — instant, no memory usage
+            if ($canCopy) {
+                // STREAM COPY — 100% kualitas asli, tidak ada re-encode
                 $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
                      . "-c copy -movflags +faststart "
                      . "\"$outputPath\" 2>&1";
             } else {
-                // Build filter — tambah unsharp untuk ketajaman
+                // RE-ENCODE — pertahankan resolusi asli, fokus kualitas
+                $w = $info['width'];
+                $h = $info['height'];
+
+                // Filter: fps + unsharp (ketajaman)
                 $filters = [];
-                if ($tw !== $info['width'] || $th !== $info['height']) {
-                    $filters[] = "scale={$tw}:{$th}:flags=lanczos";
-                }
                 if ($info['fps'] > 30) {
                     $filters[] = "fps=30";
                 }
-                // Unsharp: bikin video tajam dan jernih
-                $filters[] = "unsharp=5:5:1.5:5:5:0.5";
+                // Unsharp: bikin tajam & jernih
+                $filters[] = "unsharp=5:5:1.0:3:3:0.5";
 
-                $vf = implode(',', $filters);
+                $vf = !empty($filters) ? implode(',', $filters) : null;
 
-                // FFmpeg command — kualitas HD jernih, hemat memory
                 $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . "-vf \"$vf\" "
+                     . ($vf ? "-vf \"$vf\" " : "")
                      . "-c:v libx264 "
-                     . "-preset fast "              // fast: kualitas bagus
-                     . "-crf 23 "                   // crf 23: jernih dan tajam
-                     . "-tune film "                // optimal untuk video real-world
-                     . "-profile:v high "
+                     . "-preset fast "              // hemat memory
+                     . "-crf 18 "                   // near-lossless, kualitas asli
+                     . "-profile:v high "            // TikTok jarang re-encode ulang
                      . "-level 4.1 "
-                     . "-c:a aac -b:a 256k "       // audio lebih jernih
+                     . "-c:a aac -b:a 256k "
                      . "-pix_fmt yuv420p "
                      . "-movflags +faststart "
-                     . "-threads 1 "                // hemat memory
+                     . "-threads 1 "
                      . "\"$outputPath\" 2>&1";
             }
 
@@ -176,13 +148,13 @@ class FFmpegService
                 throw new \Exception('Output file missing or empty');
             }
 
-            // Hapus input file untuk hemat storage
+            // Hapus input file hemat storage
             @unlink($inputPath);
 
             $video->update([
                 'optimized_name' => $outputName,
                 'optimized_size' => filesize($outputPath),
-                'resolution'     => $tw . 'x' . $th,
+                'resolution'     => $info['width'] . 'x' . $info['height'],
                 'status'         => 'completed',
             ]);
 
