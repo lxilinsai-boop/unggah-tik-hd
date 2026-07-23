@@ -157,15 +157,14 @@ class FFmpegService
                 $cmd = "\"$ffmpeg\" -y -i \"$input\" "
                      . "-vf \"$vf\" "
                      . "-c:v libx264 "
-                     . "-preset medium "         // medium: lebih halus dari fast
-                     . "-crf 20 "                // kualitas tinggi, bitrate wajar
-                     . "-tune film "             // optimal untuk video real-world
-                     . "-profile:v high "        // High Profile: TikTok jarang re-encode
-                     . "-level 4.1 "             // max compatibility
-                     . "-c:a aac -b:a 320k "    // audio maximum quality
+                     . "-preset ultrafast "        // ultrafast: hemat memory
+                     . "-crf 28 "                  // kualitas bagus, hemat memory
+                     . "-profile:v high "
+                     . "-level 4.1 "
+                     . "-c:a aac -b:a 192k "
                      . "-pix_fmt yuv420p "
-                     . "-movflags +faststart "   // moov atom di awal (streaming)
-                     . "-threads 0 "
+                     . "-movflags +faststart "
+                     . "-threads 1 "               // 1 thread: hemat memory
                      . "\"$output\" 2>&1";
             }
 
