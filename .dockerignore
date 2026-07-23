@@ -1,0 +1,9 @@
+node_modules
+vendor
+.git
+.env
+storage/app/videos/*
+storage/logs/*
+*.log
+.idea
+.vscode
