@@ -423,12 +423,12 @@
                             <strong>Parameter Optimasi TikTok</strong>
                         </div>
                         <div class="row small text-muted">
-                            <div class="col-6">Codec: <strong class="text-white">H.264 High</strong></div>
-                            <div class="col-6">Audio: <strong class="text-white">AAC 256kbps</strong></div>
-                            <div class="col-6">FPS: <strong class="text-white">30</strong></div>
-                            <div class="col-6">Quality: <strong class="text-white">CRF 18 (Asli)</strong></div>
+                            <div class="col-6">Codec: <strong class="text-white">H.264 (Copy)</strong></div>
+                            <div class="col-6">Audio: <strong class="text-white">AAC (Copy)</strong></div>
+                            <div class="col-6">FPS: <strong class="text-white">Tetap Asli</strong></div>
+                            <div class="col-6">Quality: <strong class="text-white">100% Asli</strong></div>
                             <div class="col-6">Resolusi: <strong class="text-white">Tetap Asli</strong></div>
-                            <div class="col-6">Sharpen: <strong class="text-white">Unsharp HD</strong></div>
+                            <div class="col-6">Method: <strong class="text-white">No Compress</strong></div>
                         </div>
                     </div>
 

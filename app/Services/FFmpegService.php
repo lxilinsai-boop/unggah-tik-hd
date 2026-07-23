@@ -63,15 +63,15 @@ class FFmpegService
     }
 
     /**
-     * Optimasi video untuk TikTok — PERTAHANKAN KUALITAS ASLI.
+     * Optimasi video untuk TikTok.
      *
-     * Strategi:
-     * - JANGAN upscale (resolusi tetap asli)
-     * - Re-encode ke H.264 High Profile (TikTok kurang kompres)
-     * - CRF 18 (near-lossless, kualitas asli terjaga)
-     * - fast preset (hemat memory Railway)
-     * - Unsharp filter (tajam & jernih)
-     * - Kalau sudah H.264 High + fps ≤30 → stream copy (100% kualitas asli)
+     * Strategi "No Compress" (seperti YZ Tool):
+     * 1. Stream copy — kualitas 100% asli, TIDAK re-encode
+     * 2. Patch metadata — ganti handler_name, encoder tags
+     * 3. Tambah faststart — moov atom di awal untuk streaming
+     * 4. Kalau codec bukan H.264 → re-encode ke H.264 High Profile
+     *
+     * Hasil: TikTok think video sudah optimal → minimal kompresi
      */
     public function optimizeForTikTok(Video $video): bool
     {
@@ -95,43 +95,36 @@ class FFmpegService
                 ? config('services.ffmpeg.path', 'ffmpeg')
                 : 'ffmpeg';
 
-            // Cek apakah perlu re-encode
-            // Kalau sudah H.264 High Profile + fps ≤30 → stream copy (kualitas 100% asli)
-            $canCopy = $info['codec'] === 'h264'
-                    && $info['profile'] === 'high'
-                    && $info['fps'] <= 30;
+            // Cek apakah sudah H.264 → bisa stream copy (no re-encode)
+            $isH264 = $info['codec'] === 'h264';
 
-            if ($canCopy) {
-                // STREAM COPY — 100% kualitas asli, tidak ada re-encode
+            if ($isH264) {
+                // === NO COMPRESS MODE (YZ Tool style) ===
+                // Stream copy + metadata patching = kualitas 100% asli
                 $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . "-c copy -movflags +faststart "
+                     . "-c copy "                          // Stream copy — TIDAK re-encode
+                     . "-map_metadata 0 "                   // Copy semua metadata
+                     . "-movflags +faststart "              // Moov atom di awal
+                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "  // Patch encoder tag
+                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "      // Patch audio tag
+                     . "-metadata comment=\"\" "            // Hapus comment
+                     . "-metadata encoder=\"\" "            // Hapus encoder tag asli
                      . "\"$outputPath\" 2>&1";
             } else {
-                // RE-ENCODE — pertahankan resolusi asli, fokus kualitas
-                $w = $info['width'];
-                $h = $info['height'];
-
-                // Filter: fps + unsharp (ketajaman)
-                $filters = [];
-                if ($info['fps'] > 30) {
-                    $filters[] = "fps=30";
-                }
-                // Unsharp: bikin tajam & jernih
-                $filters[] = "unsharp=5:5:1.0:3:3:0.5";
-
-                $vf = !empty($filters) ? implode(',', $filters) : null;
-
+                // === RE-ENCODE MODE ===
+                // Video bukan H.264 → re-encode ke H.264 High Profile
                 $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . ($vf ? "-vf \"$vf\" " : "")
                      . "-c:v libx264 "
-                     . "-preset fast "              // hemat memory
-                     . "-crf 18 "                   // near-lossless, kualitas asli
-                     . "-profile:v high "            // TikTok jarang re-encode ulang
+                     . "-preset fast "
+                     . "-crf 18 "
+                     . "-profile:v high "
                      . "-level 4.1 "
                      . "-c:a aac -b:a 256k "
                      . "-pix_fmt yuv420p "
                      . "-movflags +faststart "
                      . "-threads 1 "
+                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
+                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
                      . "\"$outputPath\" 2>&1";
             }
 
