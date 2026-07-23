@@ -134,7 +134,7 @@ class FFmpegService
                      . "-c copy -movflags +faststart "
                      . "\"$outputPath\" 2>&1";
             } else {
-                // Build filter
+                // Build filter — tambah unsharp untuk ketajaman
                 $filters = [];
                 if ($tw !== $info['width'] || $th !== $info['height']) {
                     $filters[] = "scale={$tw}:{$th}:flags=lanczos";
@@ -142,20 +142,24 @@ class FFmpegService
                 if ($info['fps'] > 30) {
                     $filters[] = "fps=30";
                 }
+                // Unsharp: bikin video tajam dan jernih
+                $filters[] = "unsharp=5:5:1.5:5:5:0.5";
+
                 $vf = implode(',', $filters);
 
-                // FFmpeg command — hemat memory untuk Railway free tier
+                // FFmpeg command — kualitas HD jernih, hemat memory
                 $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . (!empty($vf) ? "-vf \"$vf\" " : "")
+                     . "-vf \"$vf\" "
                      . "-c:v libx264 "
-                     . "-preset ultrafast "
-                     . "-crf 28 "
+                     . "-preset fast "              // fast: kualitas bagus
+                     . "-crf 23 "                   // crf 23: jernih dan tajam
+                     . "-tune film "                // optimal untuk video real-world
                      . "-profile:v high "
                      . "-level 4.1 "
-                     . "-c:a aac -b:a 192k "
+                     . "-c:a aac -b:a 256k "       // audio lebih jernih
                      . "-pix_fmt yuv420p "
                      . "-movflags +faststart "
-                     . "-threads 1 "
+                     . "-threads 1 "                // hemat memory
                      . "\"$outputPath\" 2>&1";
             }
 
