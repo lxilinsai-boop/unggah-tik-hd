@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Video;
 use App\Services\FFmpegService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -25,40 +26,56 @@ class VideoController extends Controller
             'video.max'      => 'Ukuran video maksimal 500MB.',
         ]);
 
-        $file = $request->file('video');
-        $storedName = Str::uuid() . '.' . $file->getClientOriginalExtension();
+        try {
+            $file = $request->file('video');
+            $storedName = Str::uuid() . '.' . $file->getClientOriginalExtension();
 
-        $file->storeAs('', $storedName, 'videos');
+            $file->storeAs('', $storedName, 'videos');
 
-        $info = (new FFmpegService)->getVideoInfo(
-            Storage::disk('videos')->path($storedName)
-        );
+            $fullPath = Storage::disk('videos')->path($storedName);
 
-        $video = Video::create([
-            'original_name' => $file->getClientOriginalName(),
-            'stored_name'   => $storedName,
-            'original_size' => $file->getSize(),
-            'duration'      => $info['duration'],
-            'resolution'    => $info['resolution'],
-            'status'        => 'uploaded',
-        ]);
+            // Coba ambil info video, fallback kalau gagal
+            $duration = '00:00';
+            $resolution = '0x0';
 
-        return response()->json([
-            'success' => true,
-            'video'   => [
-                'id'         => $video->id,
-                'name'       => $video->original_name,
-                'size'       => $video->formatted_original_size,
-                'duration'   => $video->duration,
-                'resolution' => $video->resolution,
-                'status'     => $video->status,
-            ],
-        ]);
+            try {
+                $info = (new FFmpegService)->getVideoInfo($fullPath);
+                $duration = $info['duration'];
+                $resolution = $info['resolution'];
+            } catch (\Exception $e) {
+                Log::warning('FFmpeg getVideoInfo failed: ' . $e->getMessage());
+            }
+
+            $video = Video::create([
+                'original_name' => $file->getClientOriginalName(),
+                'stored_name'   => $storedName,
+                'original_size' => $file->getSize(),
+                'duration'      => $duration,
+                'resolution'    => $resolution,
+                'status'        => 'uploaded',
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'video'   => [
+                    'id'         => $video->id,
+                    'name'       => $video->original_name,
+                    'size'       => $video->formatted_original_size,
+                    'duration'   => $video->duration,
+                    'resolution' => $video->resolution,
+                    'status'     => $video->status,
+                ],
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('Upload failed: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Upload gagal: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
-    /**
-     * Optimasi video — synchronous, ultrafast preset selesai dalam hitungan detik.
-     */
     public function optimize(Video $video, FFmpegService $ffmpegService)
     {
         if ($video->status === 'processing') {
@@ -91,9 +108,6 @@ class VideoController extends Controller
         ], 500);
     }
 
-    /**
-     * Status — simple DB read for frontend polling fallback.
-     */
     public function status(Video $video)
     {
         return response()->json([
@@ -119,9 +133,6 @@ class VideoController extends Controller
         return response()->download($path, 'tiktok_optimized_' . $video->original_name);
     }
 
-    /**
-     * Stream video untuk preview — supports HTTP Range requests (seek/scrub).
-     */
     public function stream(Video $video)
     {
         if ($video->status !== 'completed' || !$video->optimized_name) {

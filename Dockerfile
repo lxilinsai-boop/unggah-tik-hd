@@ -19,6 +19,13 @@ RUN apt-get update && apt-get install -y \
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
+# PHP upload limits
+RUN echo "upload_max_filesize = 500M" >> /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "post_max_size = 510M" >> /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "max_execution_time = 3600" >> /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "max_input_time = 600" >> /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "memory_limit = 512M" >> /usr/local/etc/php/conf.d/uploads.ini
+
 # Set working directory
 WORKDIR /var/www/html
 
@@ -28,15 +35,22 @@ COPY . .
 # Install dependencies
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
-    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+# Create storage directories FIRST
+RUN mkdir -p storage/app/videos \
+    storage/logs \
+    storage/framework/cache \
+    storage/framework/sessions \
+    storage/framework/views \
+    bootstrap/cache
 
-# Create storage directories
-RUN mkdir -p storage/app/videos storage/logs storage/framework/{cache,sessions,views} bootstrap/cache
+# Set permissions AFTER creating directories
+RUN chmod -R 777 storage bootstrap/cache
+
+# Verify FFmpeg
+RUN ffmpeg -version | head -1
 
 # Expose port
 EXPOSE 8080
 
-# Start with artisan serve (Railway provides PORT)
-CMD sh -c "php artisan migrate --force && php artisan config:cache && php artisan serve --host=0.0.0.0 --port=\${PORT:-8080}"
+# Start with artisan serve
+CMD sh -c "php artisan migrate --force && php artisan config:cache && php artisan view:cache && php artisan serve --host=0.0.0.0 --port=\${PORT:-8080}"

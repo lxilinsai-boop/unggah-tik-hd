@@ -14,8 +14,12 @@ class FFmpegService
     private function ffprobe(): FFProbe
     {
         if (!$this->ffprobe) {
+            // Auto-detect: Linux Docker = 'ffprobe', Windows = config path
+            $path = PHP_OS_FAMILY === 'Windows'
+                ? config('services.ffprobe.path', 'ffprobe')
+                : 'ffprobe';
             $this->ffprobe = FFProbe::create([
-                'ffprobe.binaries' => config('services.ffprobe.path', 'ffprobe'),
+                'ffprobe.binaries' => $path,
             ]);
         }
         return $this->ffprobe;
@@ -116,7 +120,9 @@ class FFmpegService
             $info = $this->getVideoInfo($inputPath);
             [$tw, $th] = $this->calcTarget($info['width'], $info['height']);
 
-            $ffmpeg = config('services.ffmpeg.path');
+            $ffmpeg = PHP_OS_FAMILY === 'Windows'
+                ? config('services.ffmpeg.path', 'ffmpeg')
+                : 'ffmpeg';
             $input  = str_replace('\\', '/', $inputPath);
             $output = str_replace('\\', '/', $outputPath);
 
