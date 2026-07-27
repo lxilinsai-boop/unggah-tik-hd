@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Storage;
 
 class FFmpegService
 {
-    /**
-     * Ambil info video via ffprobe exec.
-     */
     public function getVideoInfo(string $filePath): array
     {
         if (!file_exists($filePath)) {
@@ -62,13 +59,11 @@ class FFmpegService
         ];
     }
 
-    /**
-     * Hitung resolusi target — SELALU upscale ke1080p.
-     */
-    private function calcTarget(int $w, int $h): array
+    private function calcTarget(int $w, int $h, bool $upscale): array
     {
-        $isPortrait = $h > $w;
+        if (!$upscale) return [$w, $h]; // Tetap asli
 
+        $isPortrait = $h > $w;
         if ($isPortrait) {
             if ($w >= 1080) return [$w, $h];
             $tw = 1080;
@@ -85,17 +80,22 @@ class FFmpegService
     }
 
     /**
-     * Optimasi video untuk TikTok — ANTI BLUR + MP4 OUTPUT.
+     * Optimasi video — sistem kerja sama seperti YZ Tool.
      *
-     * Strategi:
-     * 1. Upscale ke1080p (TikTok kurang kompres video1080p)
-     * 2. H.264 High Profile (TikTok jarang re-encode)
-     * 3. Bitrate tinggi (survive kompresi)
-     * 4. Output MP4 dengan faststart
-     * 5. Lanczos + Unsharp untuk ketajaman
+     * Options:
+     * - no_compress: true = stream copy + metadata patch (kualitas asli)
+     * - upscale: true = upscale ke1080p
+     *
+     * Mode:
+     * - no_compress=true + upscale=false → Stream copy murni (YZ Fast Process)
+     * - no_compress=true + upscale=true → Upscale + encode (YZ Optimise Process)
+     * - no_compress=false → Re-encode standar
      */
-    public function optimizeForTikTok(Video $video): bool
+    public function optimizeForTikTok(Video $video, array $options = []): bool
     {
+        $noCompress = $options['no_compress'] ?? true;
+        $upscale    = $options['upscale'] ?? true;
+
         $inputPath  = Storage::disk('videos')->path($video->stored_name);
         $outputName = 'optimized_' . $video->id . '.mp4';
         $outputPath = Storage::disk('videos')->path($outputName);
@@ -111,44 +111,72 @@ class FFmpegService
             if (!is_writable($outputDir)) chmod($outputDir, 0777);
 
             $info = $this->getVideoInfo($inputPath);
-            [$tw, $th] = $this->calcTarget($info['width'], $info['height']);
+            [$tw, $th] = $this->calcTarget($info['width'], $info['height'], $upscale);
 
             $ffmpeg = PHP_OS_FAMILY === 'Windows'
                 ? config('services.ffmpeg.path', 'ffmpeg')
                 : 'ffmpeg';
 
-            // Build video filters
-            $filters = [];
-            if ($tw !== $info['width'] || $th !== $info['height']) {
-                $filters[] = "scale={$tw}:{$th}:flags=lanczos";
-            }
-            if ($info['fps'] > 30) {
-                $filters[] = "fps=30";
-            }
-            $filters[] = "unsharp=5:5:1.0:5:5:0.3";
+            $needsResize = $tw !== $info['width'] || $th !== $info['height'];
 
-            $vf = implode(',', $filters);
+            if ($noCompress && !$needsResize) {
+                // === MODE 1: NO COMPRESS + NO UPSCALE ===
+                // Stream copy murni — kualitas 100% asli (YZ Fast Process)
+                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
+                     . "-c copy "
+                     . "-movflags +faststart "
+                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
+                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
+                     . "-metadata comment=\"\" "
+                     . "-metadata encoder=\"\" "
+                     . "\"$outputPath\" 2>&1";
 
-            // Encode ke MP4 dengan H.264 High Profile
-            // ultrafast preset = hemat memory untuk Railway free tier
-            // CRF 18 = kualitas tinggi
-            // Bitrate tinggi = survive kompresi TikTok
-            $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                 . "-vf \"$vf\" "
-                 . "-c:v libx264 "
-                 . "-preset ultrafast "        // hemat memory Railway
-                 . "-crf 18 "                  // kualitas tinggi
-                 . "-b:v 10000k "              //10Mbps bitrate
-                 . "-maxrate 12000k "
-                 . "-bufsize 10000k "
-                 . "-profile:v high "
-                 . "-level 4.1 "
-                 . "-c:a aac -b:a 256k "
-                 . "-pix_fmt yuv420p "
-                 . "-movflags +faststart "
-                 . "-threads 1 "
-                 . "-f mp4 "                   // PAKSA output MP4
-                 . "\"$outputPath\" 2>&1";
+            } elseif ($noCompress && $needsResize) {
+                // === MODE 2: NO COMPRESS + UPSCALE ===
+                // Upscale ke1080p + encode (YZ Optimise Process)
+                $filters = ["scale={$tw}:{$th}:flags=lanczos"];
+                if ($info['fps'] > 30) $filters[] = "fps=30";
+                $filters[] = "unsharp=5:5:1.0:5:5:0.3";
+                $vf = implode(',', $filters);
+
+                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
+                     . "-vf \"$vf\" "
+                     . "-c:v libx264 "
+                     . "-preset ultrafast "
+                     . "-crf 18 "
+                     . "-b:v 10000k "
+                     . "-maxrate 12000k "
+                     . "-bufsize 10000k "
+                     . "-profile:v high "
+                     . "-level 4.1 "
+                     . "-c:a aac -b:a 256k "
+                     . "-pix_fmt yuv420p "
+                     . "-movflags +faststart "
+                     . "-threads 1 "
+                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
+                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
+                     . "\"$outputPath\" 2>&1";
+
+            } else {
+                // === MODE 3: STANDARD RE-ENCODE ===
+                $filters = [];
+                if ($needsResize) $filters[] = "scale={$tw}:{$th}:flags=lanczos";
+                if ($info['fps'] > 30) $filters[] = "fps=30";
+                $vf = !empty($filters) ? implode(',', $filters) : null;
+
+                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
+                     . ($vf ? "-vf \"$vf\" " : "")
+                     . "-c:v libx264 "
+                     . "-preset fast "
+                     . "-crf 23 "
+                     . "-profile:v high "
+                     . "-level 4.1 "
+                     . "-c:a aac -b:a 256k "
+                     . "-pix_fmt yuv420p "
+                     . "-movflags +faststart "
+                     . "-threads 1 "
+                     . "\"$outputPath\" 2>&1";
+            }
 
             Log::info("FFmpeg cmd: $cmd");
 
@@ -164,7 +192,6 @@ class FFmpegService
                 throw new \Exception('Output file missing or empty');
             }
 
-            // Hapus input file hemat storage
             @unlink($inputPath);
 
             $video->update([

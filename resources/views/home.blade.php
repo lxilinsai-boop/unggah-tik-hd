@@ -289,9 +289,20 @@
             }, 500);
 
             try {
+                const noCompress = document.getElementById('noCompressToggle').checked;
+                const upscale = document.getElementById('upscaleToggle').checked;
+
                 const res = await fetch(`/optimize/${currentVideoId}`, {
                     method: 'POST',
-                    headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                    headers: {
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        no_compress: noCompress,
+                        upscale: upscale
+                    })
                 });
                 const data = await res.json();
 

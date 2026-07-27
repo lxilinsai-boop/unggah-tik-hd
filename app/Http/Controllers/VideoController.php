@@ -29,12 +29,9 @@ class VideoController extends Controller
         try {
             $file = $request->file('video');
             $storedName = Str::uuid() . '.' . $file->getClientOriginalExtension();
-
             $file->storeAs('', $storedName, 'videos');
 
             $fullPath = Storage::disk('videos')->path($storedName);
-
-            // Coba ambil info video, fallback kalau gagal
             $duration = '00:00';
             $resolution = '0x0';
 
@@ -76,7 +73,10 @@ class VideoController extends Controller
         }
     }
 
-    public function optimize(Video $video, FFmpegService $ffmpegService)
+    /**
+     * Optimasi video — terima option dari frontend toggle.
+     */
+    public function optimize(Request $request, Video $video, FFmpegService $ffmpegService)
     {
         if ($video->status === 'processing') {
             return response()->json([
@@ -85,7 +85,13 @@ class VideoController extends Controller
             ], 409);
         }
 
-        $result = $ffmpegService->optimizeForTikTok($video);
+        // Ambil option dari frontend
+        $options = [
+            'no_compress' => $request->input('no_compress', true),
+            'upscale'     => $request->input('upscale', true),
+        ];
+
+        $result = $ffmpegService->optimizeForTikTok($video, $options);
         $video->refresh();
 
         if ($result) {
