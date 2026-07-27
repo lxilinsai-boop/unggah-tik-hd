@@ -321,6 +321,8 @@
                         resultSection.style.display = 'block';
                         btnProcess.textContent = 'Process Video';
                         btnProcess.disabled = false;
+                        // Scroll ke hasil
+                        resultSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }, 500);
                 } else {
                     alert(data.message || 'Gagal optimasi');
