@@ -64,21 +64,18 @@ class FFmpegService
 
     /**
      * Hitung resolusi target — SELALU upscale ke1080p.
-     * TikTok jauh lebih sedikit kompres video1080p.
      */
     private function calcTarget(int $w, int $h): array
     {
         $isPortrait = $h > $w;
 
         if ($isPortrait) {
-            // Portrait: upscale ke1080p width
             if ($w >= 1080) return [$w, $h];
             $tw = 1080;
             $th = (int) round($h * 1080 / $w);
             $th -= $th % 2;
             return [$tw, $th];
         } else {
-            // Landscape: upscale ke1080p height
             if ($h >= 1080) return [$w, $h];
             $th = 1080;
             $tw = (int) round($w * 1080 / $h);
@@ -88,15 +85,14 @@ class FFmpegService
     }
 
     /**
-     * Optimasi video untuk TikTok — ANTI BLUR.
+     * Optimasi video untuk TikTok — ANTI BLUR + MP4 OUTPUT.
      *
-     * Strategi yang bikin video survive kompresi TikTok:
-     * 1. SELALU upscale ke1080p (TikTok kurang kompres video1080p)
-     * 2. H.264 High Profile (TikTok jarang re-encode ulang)
-     * 3. Bitrate tinggi (banyak data = survive kompresi)
-     * 4. Lanczos scaling (algoritma upscale terbaik)
-     * 5. Unsharp filter (ketajaman bertahan setelah kompresi)
-     * 6. Metadata patching (trick TikTok encoder)
+     * Strategi:
+     * 1. Upscale ke1080p (TikTok kurang kompres video1080p)
+     * 2. H.264 High Profile (TikTok jarang re-encode)
+     * 3. Bitrate tinggi (survive kompresi)
+     * 4. Output MP4 dengan faststart
+     * 5. Lanczos + Unsharp untuk ketajaman
      */
     public function optimizeForTikTok(Video $video): bool
     {
@@ -124,44 +120,34 @@ class FFmpegService
             // Build video filters
             $filters = [];
             if ($tw !== $info['width'] || $th !== $info['height']) {
-                // Lanczos: algoritma upscale terbaik, detail tajam
                 $filters[] = "scale={$tw}:{$th}:flags=lanczos";
             }
             if ($info['fps'] > 30) {
                 $filters[] = "fps=30";
             }
-            // Unsharp: bikin tajam & jernih, survive kompresi TikTok
-            $filters[] = "unsharp=5:5:1.5:5:5:0.5";
+            $filters[] = "unsharp=5:5:1.0:5:5:0.3";
 
             $vf = implode(',', $filters);
 
-            // Hitung bitrate target — minimal8Mbps untuk kualitas bagus
-            $originalBitrate = $info['bitrate'] > 0 ? $info['bitrate'] : 8000000;
-            // Target: minimal8Mbps, max15Mbps
-            $targetBitrate = max(8000000, min((int)($originalBitrate * 1.5), 15000000));
-            $targetBitrateK = (int)($targetBitrate / 1000);
-
-            // Encode ke H.264 High Profile dengan bitrate tinggi
-            // Ini bikin TikTok think video sudah optimal → minimal kompresi
+            // Encode ke MP4 dengan H.264 High Profile
+            // ultrafast preset = hemat memory untuk Railway free tier
+            // CRF 18 = kualitas tinggi
+            // Bitrate tinggi = survive kompresi TikTok
             $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
                  . "-vf \"$vf\" "
                  . "-c:v libx264 "
-                 . "-preset fast "
-                 . "-crf 18 "                   // near-lossless quality
-                 . "-b:v {$targetBitrateK}k "   // bitrate tinggi
-                 . "-maxrate {$targetBitrateK}k "
-                 . "-bufsize {$targetBitrateK}k "
-                 . "-profile:v high "            // TikTok jarang re-encode High Profile
+                 . "-preset ultrafast "        // hemat memory Railway
+                 . "-crf 18 "                  // kualitas tinggi
+                 . "-b:v 10000k "              //10Mbps bitrate
+                 . "-maxrate 12000k "
+                 . "-bufsize 10000k "
+                 . "-profile:v high "
                  . "-level 4.1 "
                  . "-c:a aac -b:a 256k "
                  . "-pix_fmt yuv420p "
                  . "-movflags +faststart "
                  . "-threads 1 "
-                 // Metadata patching — trick TikTok encoder
-                 . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
-                 . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
-                 . "-metadata comment=\"\" "
-                 . "-metadata encoder=\"\" "
+                 . "-f mp4 "                   // PAKSA output MP4
                  . "\"$outputPath\" 2>&1";
 
             Log::info("FFmpeg cmd: $cmd");
@@ -170,11 +156,20 @@ class FFmpegService
 
             if ($code !== 0) {
                 $errorMsg = implode("\n", array_slice($out, -10));
+                Log::error("FFmpeg output: " . implode("\n", $out));
                 throw new \Exception("FFmpeg exit code $code: $errorMsg");
             }
 
             if (!file_exists($outputPath) || filesize($outputPath) === 0) {
                 throw new \Exception('Output file missing or empty');
+            }
+
+            // Verify output is valid MP4
+            $checkCmd = "\"$ffprobe\" -v quiet -print_format json -show_format \"$outputPath\" 2>&1";
+            $checkJson = shell_exec(str_replace('$ffprobe', $ffmpeg ? 'ffprobe' : 'ffprobe', $checkCmd));
+            $checkData = json_decode($checkJson, true);
+            if (!$checkData || !isset($checkData['format'])) {
+                Log::warning("Output file may not be valid MP4, but file exists");
             }
 
             // Hapus input file hemat storage
