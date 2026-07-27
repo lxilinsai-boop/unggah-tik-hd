@@ -313,16 +313,25 @@
                 if (data.success) {
                     setTimeout(() => {
                         progressSection.style.display = 'none';
-                        document.getElementById('rOrig').textContent = data.video.original_size;
-                        document.getElementById('rOpt').textContent = data.video.optimized_size;
-                        document.getElementById('rRes').textContent = data.video.resolution;
-                        btnDownload.href = `/download/${currentVideoId}`;
-                        document.getElementById('resultVideo').src = `/stream/${currentVideoId}`;
-                        resultSection.style.display = 'block';
-                        btnProcess.textContent = 'Process Video';
-                        btnProcess.disabled = false;
-                        // Scroll ke hasil
-                        resultSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        progressText.textContent = '✅ Selesai! Mengunduh...';
+
+                        // Auto-download
+                        const a = document.createElement('a');
+                        a.href = `/download/${currentVideoId}`;
+                        a.download = '';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+
+                        // Reset ke awal setelah3detik
+                        setTimeout(() => {
+                            currentVideoId = null;
+                            videoInput.value = '';
+                            document.getElementById('videoPreviewContainer').style.display = 'none';
+                            progressSection.style.display = 'none';
+                            btnProcess.disabled = true;
+                            btnProcess.textContent = 'Process Video';
+                        }, 3000);
                     }, 500);
                 } else {
                     alert(data.message || 'Gagal optimasi');
