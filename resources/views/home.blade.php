@@ -1,779 +1,341 @@
-@extends('layouts.app')
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Unggah Tik HD — Video Anti Blur</title>
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+    <style>
+        :root {
+            --cyan: #00f0ff;
+            --purple: #b026ff;
+            --green: #00ff66;
+            --red: #ff0050;
+            --glass: rgba(15, 20, 35, 0.6);
+            --text: #ffffff;
+            --muted: #8b9bb4;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background-color: #050814; color: var(--text); min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 20px; overflow-x: hidden; }
+        body::before, body::after { content: ''; position: fixed; width: 300px; height: 300px; border-radius: 50%; filter: blur(100px); opacity: 0.4; z-index: 0; animation: floatOrb 10s infinite alternate ease-in-out; }
+        body::before { background: var(--purple); top: 10%; left: -100px; }
+        body::after { background: var(--cyan); bottom: 10%; right: -100px; animation-delay: -5s; }
+        @keyframes floatOrb { 0% { transform: translateY(0) scale(1); } 100% { transform: translateY(50px) scale(1.2); } }
 
-@section('title', 'Unggah Tik HD — Video Anti Blur Upload TikTok')
+        .container { width: 100%; max-width: 450px; margin-top: 10px; display: flex; flex-direction: column; gap: 18px; z-index: 1; }
 
-@section('styles')
-<style>
-    /* Processing Animation */
-    .process-icon-ring {
-        width: 100px;
-        height: 100px;
-        border-radius: 50%;
-        border: 3px solid rgba(254, 44, 85, 0.2);
-        border-top-color: var(--tiktok-red);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        animation: ring-spin 1.2s linear infinite;
-    }
+        /* Header */
+        .header { text-align: center; margin-bottom: 5px; }
+        .logo-img { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; border: 3px solid var(--cyan); box-shadow: 0 0 20px rgba(0,240,255,0.4); margin-bottom: 8px; }
+        .yz-logo { font-size: 2.4rem; font-weight: 900; font-style: italic; background: linear-gradient(135deg, var(--cyan), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(176,38,255,0.7)); letter-spacing: 2px; }
+        .yz-creator { font-size: 0.9rem; color: var(--cyan); font-weight: 600; letter-spacing: 1px; text-shadow: 0 0 8px rgba(0,240,255,0.5); }
 
-    .process-gear {
-        font-size: 2.5rem;
-        color: var(--tiktok-red);
-        animation: gear-counter 2.4s linear infinite;
-    }
+        /* Social */
+        .social-box { display: flex; gap: 10px; margin-top: 5px; }
+        .social-btn { flex: 1; padding: 10px; border-radius: 12px; text-decoration: none; color: #fff; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; justify-content: center; gap: 8px; transition: 0.3s; border: none; cursor: pointer; }
+        .btn-tiktok { background: linear-gradient(45deg, #000, #252525); border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 0 10px rgba(255,0,80,0.3); }
+        .btn-telegram { background: linear-gradient(45deg, #0088cc, #00aaff); box-shadow: 0 0 10px rgba(0,136,204,0.4); }
 
-    @keyframes ring-spin {
-        to { transform: rotate(360deg); }
-    }
+        /* Engine Status */
+        .engine-status { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 0.9rem; color: var(--green); text-shadow: 0 0 10px rgba(0,255,102,0.4); font-weight: 600; }
 
-    @keyframes gear-counter {
-        to { transform: rotate(-360deg); }
-    }
+        /* Upload Card */
+        .upload-card { background: var(--glass); backdrop-filter: blur(16px); border-radius: 16px; padding: 20px; text-align: center; border: 1px solid rgba(0,240,255,0.2); box-shadow: inset 0 0 20px rgba(0,240,255,0.05); }
+        .upload-btn-wrapper { position: relative; overflow: hidden; display: inline-block; width: 100%; }
+        .upload-btn { border: 1.5px solid var(--cyan); background: rgba(0,240,255,0.05); color: var(--text); padding: 16px; width: 100%; border-radius: 12px; font-size: 1rem; font-weight: 600; box-shadow: 0 0 15px rgba(0,240,255,0.15); display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; }
+        .upload-btn-wrapper input[type=file] { position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; height: 100%; width: 100%; }
 
-    .process-title {
-        color: #fff;
-        font-weight: 700;
-        letter-spacing: -0.5px;
-    }
+        #videoPreviewContainer { display: none; margin-top: 15px; animation: fadeIn 0.4s; }
+        video { width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: #000; }
+        .video-data { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; font-size: 0.8rem; color: var(--muted); background: rgba(0,0,0,0.4); padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); text-align: left; }
+        .video-data span { color: #fff; font-weight: 600; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 
-    .process-title::after {
-        content: '';
-        animation: dots 1.5s steps(3, end) infinite;
-    }
+        /* Toggle Card */
+        .toggle-card { background: var(--glass); padding: 18px 20px; border-radius: 16px; display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(0,240,255,0.3); box-shadow: inset 0 0 20px rgba(0,240,255,0.08); }
+        .toggle-title { font-size: 0.95rem; font-weight: 600; }
 
-    @keyframes dots {
-        0%   { content: ''; }
-        33%  { content: '.'; }
-        66%  { content: '..'; }
-        100% { content: '...'; }
-    }
+        .switch { position: relative; display: inline-block; width: 54px; height: 30px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.1); transition: .4s; border-radius: 30px; border: 1px solid rgba(255,255,255,0.2); }
+        .slider:before { position: absolute; content: ""; height: 22px; width: 22px; left: 3px; bottom: 3px; background-color: #fff; transition: .4s; border-radius: 50%; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
+        input:checked + .slider { background-color: rgba(0,240,255,0.3); border-color: var(--cyan); box-shadow: 0 0 15px rgba(0,240,255,0.3); }
+        input:checked + .slider:before { transform: translateX(24px); box-shadow: 0 0 10px var(--cyan); }
 
-    .process-steps {
-        display: flex;
-        justify-content: center;
-        gap: 0.5rem;
-        flex-wrap: wrap;
-    }
+        /* Process Button */
+        .process-btn { background: linear-gradient(90deg, var(--green), #00cc55); color: #000; font-size: 1.1rem; font-weight: 700; border: none; padding: 18px; border-radius: 16px; cursor: pointer; box-shadow: 0 0 25px rgba(0,255,102,0.3); transition: 0.3s; width: 100%; }
+        .process-btn:hover { transform: scale(1.02); box-shadow: 0 0 35px rgba(0,255,102,0.5); }
+        .process-btn:disabled { background: rgba(255,255,255,0.1); color: #666; box-shadow: none; cursor: not-allowed; transform: none; border: 1px solid rgba(255,255,255,0.1); }
 
-    .p-step {
-        padding: 8px 18px;
-        border-radius: 50px;
-        font-size: 0.82rem;
-        font-weight: 600;
-        color: #555;
-        background: var(--tiktok-light-gray);
-        transition: all 0.4s ease;
-    }
+        /* Progress */
+        .progress-container { display: none; text-align: center; }
+        .progress-text { color: var(--green); font-weight: 600; margin-bottom: 8px; font-size: 0.9rem; text-shadow: 0 0 10px rgba(0,255,102,0.4); }
+        progress { width: 100%; height: 8px; border-radius: 4px; overflow: hidden; -webkit-appearance: none; background: rgba(255,255,255,0.1); }
+        progress::-webkit-progress-bar { background-color: transparent; }
+        progress::-webkit-progress-value { background-color: var(--green); box-shadow: 0 0 10px var(--green); border-radius: 4px; }
 
-    .p-step.active {
-        color: #fff;
-        background: var(--tiktok-red);
-        box-shadow: 0 0 20px rgba(254, 44, 85, 0.4);
-        animation: step-pulse 1s ease-in-out infinite;
-    }
+        /* Result */
+        .result-card { display: none; background: var(--glass); backdrop-filter: blur(16px); border-radius: 16px; padding: 20px; border: 1px solid rgba(0,255,102,0.3); box-shadow: inset 0 0 20px rgba(0,255,102,0.05); }
+        .result-title { color: var(--green); font-weight: 700; font-size: 1.1rem; text-align: center; margin-bottom: 15px; text-shadow: 0 0 10px rgba(0,255,102,0.4); }
+        .result-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .result-item { text-align: center; background: rgba(0,0,0,0.3); padding: 12px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); }
+        .result-item .label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+        .result-item .value { font-size: 1rem; font-weight: 700; margin-top: 4px; }
+        .result-item .value.red { color: var(--red); }
+        .result-item .value.green { color: var(--green); }
+        .result-item .value.cyan { color: var(--cyan); }
 
-    .p-step.done {
-        color: #22c55e;
-        background: rgba(34, 197, 94, 0.15);
-    }
+        .download-btn { background: linear-gradient(90deg, var(--cyan), #0088cc); color: #000; font-size: 1rem; font-weight: 700; border: none; padding: 14px; border-radius: 12px; cursor: pointer; box-shadow: 0 0 20px rgba(0,240,255,0.3); transition: 0.3s; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+        .download-btn:hover { transform: scale(1.02); box-shadow: 0 0 30px rgba(0,240,255,0.5); }
+        .reset-btn { background: transparent; color: var(--muted); font-size: 0.85rem; border: 1px solid rgba(255,255,255,0.1); padding: 10px; border-radius: 10px; cursor: pointer; width: 100%; margin-top: 10px; transition: 0.3s; }
+        .reset-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 
-    @keyframes step-pulse {
-        0%, 100% { transform: scale(1); }
-        50% { transform: scale(1.05); }
-    }
+        /* Video preview in result */
+        .result-video { width: 100%; border-radius: 10px; border: 1px solid rgba(0,255,102,0.2); margin-bottom: 15px; background: #000; }
 
-    /* Upload Progress Animation */
-    #uploadOverlay {
-        position: absolute;
-        inset: 0;
-        background: rgba(10, 10, 10, 0.95);
-        border-radius: 24px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 1rem;
-        z-index: 10;
-        animation: overlay-in 0.4s ease;
-    }
+        /* Footer */
+        .footer { text-align: center; font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
+        .footer strong { color: var(--cyan); }
 
-    @keyframes overlay-in {
-        from { opacity: 0; transform: scale(0.95); }
-        to { opacity: 1; transform: scale(1); }
-    }
-
-    .upload-ring-container {
-        position: relative;
-        width: 120px;
-        height: 120px;
-    }
-
-    .upload-ring-svg {
-        width: 100%;
-        height: 100%;
-        transform: rotate(-90deg);
-    }
-
-    .upload-ring-bg {
-        fill: none;
-        stroke: var(--tiktok-light-gray);
-        stroke-width: 6;
-    }
-
-    .upload-ring-fill {
-        fill: none;
-        stroke: var(--tiktok-red);
-        stroke-width: 6;
-        stroke-linecap: round;
-        stroke-dasharray: 339.292;
-        stroke-dashoffset: 339.292;
-        transition: stroke-dashoffset 0.3s ease;
-        filter: drop-shadow(0 0 8px rgba(254, 44, 85, 0.5));
-    }
-
-    .upload-ring-percent {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1.6rem;
-        font-weight: 800;
-        color: #fff;
-    }
-
-    .upload-file-info {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        color: #bbb;
-        font-size: 0.9rem;
-        max-width: 250px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .upload-file-info i {
-        color: var(--tiktok-red);
-        font-size: 1.1rem;
-    }
-
-    .upload-status {
-        color: #888;
-        font-size: 0.85rem;
-        animation: status-pulse 1.5s ease-in-out infinite;
-    }
-
-    @keyframes status-pulse {
-        0%, 100% { opacity: 0.5; }
-        50% { opacity: 1; }
-    }
-
-    /* Floating particles */
-    .upload-particles {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        overflow: hidden;
-        border-radius: 24px;
-    }
-
-    .upload-particle {
-        position: absolute;
-        width: 4px;
-        height: 4px;
-        background: var(--tiktok-red);
-        border-radius: 50%;
-        animation: particle-float 2s ease-in-out infinite;
-    }
-
-    @keyframes particle-float {
-        0% { transform: translateY(100%) scale(0); opacity: 0; }
-        30% { opacity: 1; }
-        100% { transform: translateY(-100%) scale(1.5); opacity: 0; }
-    }
-</style>
-@endsection
-
-@section('content')
-<div class="container py-5">
-    {{-- Hero Section --}}
-    <div class="text-center mb-5">
-        <img src="/images/logo.jpg" alt="Unggah Tik HD" style="width:100px;height:100px;border-radius:50%;object-fit:cover;border:3px solid #FE2C55;margin-bottom:1rem;box-shadow:0 0 30px rgba(254,44,85,0.3);">
-        <h1 class="hero-title">
-            Unggah <span class="highlight">Tik HD</span>
-        </h1>
-        <p class="hero-desc mx-auto">
-            Upload video HD ke TikTok tanpa blur. Dijernihkan, di-upscale, dan dioptimasi otomatis.
-            <br><small style="color:#FE2C55;font-weight:600">BY M Saeful</small>
-        </p>
-    </div>
-
-    {{-- Step Indicator --}}
-    <div class="step-indicator">
-        <div class="step active" id="step1">
-            <i class="bi bi-cloud-upload"></i> Upload
+        @media (max-width: 480px) {
+            .container { padding: 0 5px; }
+            .yz-logo { font-size: 2rem; }
+            .result-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        {{-- Header --}}
+        <div class="header">
+            <img src="/images/logo.jpg" alt="Logo" class="logo-img">
+            <div class="yz-logo">Unggah Tik HD</div>
+            <div class="yz-creator">BY M Saeful</div>
         </div>
-        <div class="step-connector" id="conn1"></div>
-        <div class="step" id="step2">
-            <i class="bi bi-info-circle"></i> Info Video
-        </div>
-        <div class="step-connector" id="conn2"></div>
-        <div class="step" id="step3">
-            <i class="bi bi-gear"></i> Optimasi
-        </div>
-        <div class="step-connector" id="conn3"></div>
-        <div class="step" id="step4">
-            <i class="bi bi-check-circle"></i> Selesai
-        </div>
-    </div>
 
-    {{-- Upload Section --}}
-    <div id="uploadSection">
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <div class="upload-zone" id="dropZone">
-                    <i class="bi bi-cloud-arrow-up upload-icon"></i>
-                    <h3 class="mb-3" style="color:#fff">Drag & Drop Video Anda</h3>
-                    <p class="mb-4" style="color:#bbb">atau klik untuk memilih file</p>
-                    <p class="small mb-4" style="color:#ddd">
-                        Format: .mp4, .mov, .avi &bull; Maksimal 500MB
-                    </p>
-                    <input type="file" id="videoInput" accept=".mp4,.mov,.avi" hidden>
-                    <button class="btn btn-tiktok" id="btnSelectFile">
-                        <i class="bi bi-upload"></i> Pilih Video
-                    </button>
+        {{-- Social --}}
+        <div class="social-box">
+            <a href="https://tiktok.com" target="_blank" class="social-btn btn-tiktok">
+                <svg width="18" height="18" fill="currentColor" viewBox="0 0 448 512"><path d="M448,209.91a210.06,210.06,0,0,1-122.77-39.25V349.38A162.55,162.55,0,1,1,185,188.31V278.2a74.62,74.62,0,1,0,52.23,71.18V0l88,0a121.18,121.18,0,0,0,1.86,22.17h0A122.18,122.18,0,0,0,381,102.39a121.43,121.43,0,0,0,67,20.14Z"/></svg>
+                <span>@msaeful</span>
+            </a>
+            <button class="social-btn btn-telegram" onclick="document.getElementById('videoInput').click()">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                Upload Video
+            </button>
+        </div>
 
-                    {{-- Upload Progress Overlay (hidden by default) --}}
-                    <div id="uploadOverlay" style="display:none">
-                        <div class="upload-ring-container">
-                            <svg class="upload-ring-svg" viewBox="0 0 120 120">
-                                <circle class="upload-ring-bg" cx="60" cy="60" r="54"/>
-                                <circle class="upload-ring-fill" id="uploadRingFill" cx="60" cy="60" r="54"/>
-                            </svg>
-                            <div class="upload-ring-percent" id="uploadPercent">0%</div>
-                        </div>
-                        <div class="upload-file-info">
-                            <i class="bi bi-file-earmark-play-fill"></i>
-                            <span id="uploadFileName">-</span>
-                        </div>
-                        <div class="upload-status" id="uploadStatus">Mengupload video...</div>
-                        <div class="upload-particles" id="uploadParticles"></div>
-                    </div>
+        {{-- Engine Status --}}
+        <div class="engine-status">
+            <span>✅ Engine Ready</span>
+        </div>
+
+        {{-- Upload --}}
+        <div class="upload-card">
+            <div class="upload-btn-wrapper">
+                <button class="upload-btn">
+                    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    Select video
+                </button>
+                <input type="file" id="videoInput" accept="video/mp4,video/mov,video/avi,.mp4,.mov,.avi">
+            </div>
+            <div id="videoPreviewContainer">
+                <video id="videoPreview" controls muted></video>
+                <div class="video-data">
+                    <div>Size: <span id="vSize">-</span></div>
+                    <div>Durasi: <span id="vDur">-</span></div>
+                    <div>Resolusi: <span id="vRes">-</span></div>
+                    <div>Format: <span id="vFmt">-</span></div>
                 </div>
             </div>
         </div>
-    </div>
 
-    {{-- Video Info Section --}}
-    <div id="videoInfoSection">
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <div class="card-custom p-4">
-                    <div class="d-flex align-items-center mb-4">
-                        <div class="rounded-circle me-3 d-flex align-items-center justify-content-center"
-                             style="width:48px;height:48px;background:rgba(254,44,85,0.15)">
-                            <i class="bi bi-file-earmark-play-fill text-danger fs-4"></i>
-                        </div>
-                        <div>
-                            <h5 class="mb-0" id="videoName">-</h5>
-                            <small class="text-muted">File terpilih</small>
-                        </div>
-                        <button class="btn btn-sm btn-outline-light ms-auto rounded-pill" id="btnChangeFile">
-                            <i class="bi bi-arrow-left me-1"></i> Ganti
-                        </button>
-                    </div>
+        {{-- Toggle: No Compress --}}
+        <div class="toggle-card">
+            <span class="toggle-title">🚀 No Compress HD Mode</span>
+            <label class="switch">
+                <input type="checkbox" id="noCompressToggle" checked>
+                <span class="slider"></span>
+            </label>
+        </div>
 
-                    <div class="row g-3 mb-4">
-                        <div class="col-sm-4">
-                            <div class="info-box text-center">
-                                <div class="info-label">Durasi</div>
-                                <div class="info-value" id="videoDuration">-</div>
-                            </div>
-                        </div>
-                        <div class="col-sm-4">
-                            <div class="info-box text-center">
-                                <div class="info-label">Resolusi</div>
-                                <div class="info-value" id="videoResolution">-</div>
-                            </div>
-                        </div>
-                        <div class="col-sm-4">
-                            <div class="info-box text-center">
-                                <div class="info-label">Ukuran</div>
-                                <div class="info-value" id="videoSize">-</div>
-                            </div>
-                        </div>
-                    </div>
+        {{-- Toggle: Upscale 1080p --}}
+        <div class="toggle-card">
+            <span class="toggle-title">📐 Upscale 1080p</span>
+            <label class="switch">
+                <input type="checkbox" id="upscaleToggle" checked>
+                <span class="slider"></span>
+            </label>
+        </div>
 
-                    <div class="text-center">
-                        <button class="btn btn-tiktok btn-lg" id="btnOptimize">
-                            <i class="bi bi-magic me-2"></i> Optimalkan Video
-                        </button>
-                    </div>
+        {{-- Process Button --}}
+        <button class="process-btn" id="btnProcess" disabled>Process Video</button>
+
+        {{-- Progress --}}
+        <div class="progress-container" id="progressSection">
+            <div class="progress-text" id="progressText">Processing...</div>
+            <progress id="progressBar" value="0" max="100"></progress>
+        </div>
+
+        {{-- Result --}}
+        <div class="result-card" id="resultSection">
+            <div class="result-title">✅ Video Berhasil Dioptimasi!</div>
+            <video class="result-video" id="resultVideo" controls></video>
+            <div class="result-grid">
+                <div class="result-item">
+                    <div class="label">Asli</div>
+                    <div class="value red" id="rOrig">-</div>
+                </div>
+                <div class="result-item">
+                    <div class="label">Hasil</div>
+                    <div class="value green" id="rOpt">-</div>
+                </div>
+                <div class="result-item">
+                    <div class="label">Resolusi</div>
+                    <div class="value cyan" id="rRes">-</div>
                 </div>
             </div>
+            <a href="#" class="download-btn" id="btnDownload">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                Download Video
+            </a>
+            <button class="reset-btn" id="btnReset">Upload Video Baru</button>
+        </div>
+
+        {{-- Footer --}}
+        <div class="footer">
+            <strong>Unggah Tik HD</strong> &copy; 2026 — Video HD anti blur saat upload TikTok
         </div>
     </div>
 
-    {{-- Processing Section --}}
-    <div id="processingSection">
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <div class="card-custom p-5 text-center">
-                    {{-- Animated Icon --}}
-                    <div class="mb-4">
-                        <div class="process-icon-ring">
-                            <i class="bi bi-gear-fill process-gear"></i>
-                        </div>
-                    </div>
-
-                    <h3 class="mb-2 process-title">Mengoptimalkan Video</h3>
-                    <p class="mb-4" id="progressText" style="color:#bbb">
-                        Menganalisis video...
-                    </p>
-
-                    {{-- Progress Bar --}}
-                    <div class="progress-custom mx-auto mb-4" style="max-width:400px">
-                        <div class="progress-bar" id="progressBar" style="width:0%"></div>
-                    </div>
-
-                    {{-- Animated Steps --}}
-                    <div class="process-steps" id="processSteps">
-                        <div class="p-step active" id="pStep1">
-                            <i class="bi bi-search"></i> Analisis
-                        </div>
-                        <div class="p-step" id="pStep2">
-                            <i class="bi bi-gear"></i> Encode
-                        </div>
-                        <div class="p-step" id="pStep3">
-                            <i class="bi bi-lightning"></i> Optimize
-                        </div>
-                        <div class="p-step" id="pStep4">
-                            <i class="bi bi-check-circle"></i> Selesai
-                        </div>
-                    </div>
-
-                    {{-- Percentage --}}
-                    <div class="mt-3" style="font-size:2.5rem;font-weight:800;color:var(--tiktok-red)" id="progressPercent">0%</div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    {{-- Result Section --}}
-    <div id="resultSection">
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <div class="card-custom p-4">
-                    {{-- Success Header --}}
-                    <div class="text-center mb-4">
-                        <div class="rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center"
-                             style="width:80px;height:80px;background:rgba(34,197,94,0.15)">
-                            <i class="bi bi-check-circle-fill" style="font-size:3rem;color:#22c55e"></i>
-                        </div>
-                        <h3 class="mb-2">Video Berhasil Dioptimalkan!</h3>
-                        <p class="text-muted">Video Anda siap diupload ke TikTok dengan kualitas terbaik.</p>
-                    </div>
-
-                    {{-- Video Preview --}}
-                    <div class="mb-4 text-center">
-                        <video id="videoPreview" controls playsinline
-                               style="max-width:100%;max-height:500px;border-radius:16px;background:#000">
-                            Browser tidak mendukung preview video.
-                        </video>
-                    </div>
-
-                    {{-- Comparison Stats --}}
-                    <div class="stats-grid mb-4">
-                        <div class="stat-card">
-                            <div class="stat-value" style="color:#ef4444" id="resultOriginalSize">-</div>
-                            <div class="stat-label">Ukuran Asli</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-value" style="color:#22c55e" id="resultOptimizedSize">-</div>
-                            <div class="stat-label">Ukuran Optimasi</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-value" style="color:var(--tiktok-red)" id="resultSavings">-</div>
-                            <div class="stat-label">Penghematan</div>
-                        </div>
-                    </div>
-
-                    {{-- Video Details --}}
-                    <div class="row g-3 mb-4">
-                        <div class="col-6">
-                            <div class="info-box">
-                                <div class="info-label">Durasi</div>
-                                <div class="info-value" id="resultDuration">-</div>
-                            </div>
-                        </div>
-                        <div class="col-6">
-                            <div class="info-box">
-                                <div class="info-label">Resolusi</div>
-                                <div class="info-value" id="resultResolution">-</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {{-- FFmpeg Parameters Info --}}
-                    <div class="info-box mb-4" style="background:rgba(254,44,85,0.05);border-color:rgba(254,44,85,0.2)">
-                        <div class="d-flex align-items-center mb-3">
-                            <i class="bi bi-info-circle-fill text-danger me-2"></i>
-                            <strong style="font-size:0.95rem">Parameter Optimasi TikTok</strong>
-                        </div>
-                        <div class="row g-2">
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">Codec</span></div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">H.264 High</div>
-                            </div>
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">Audio</span></div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">AAC 256kbps</div>
-                            </div>
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">FPS</span></div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">30</div>
-                            </div>
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">Quality</span></div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">CRF 18 (HD)</div>
-                            </div>
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">Resolusi</span></div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">1080p Lanczos</div>
-                            </div>
-                            <div class="col-6 col-md-4">
-                                <div><span style="color:#888;font-size:0.75rem">Method</span></div>
-                                <div style="color:#22c55e;font-weight:600;font-size:0.85rem">HD Anti Blur</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {{-- Action Buttons --}}
-                    <div class="d-flex gap-3 justify-content-center flex-wrap">
-                        <a href="#" class="btn btn-tiktok btn-lg" id="btnDownload">
-                            <i class="bi bi-download me-2"></i> Download Video
-                        </a>
-                        <button class="btn btn-outline-tiktok btn-lg" id="btnNewVideo">
-                            <i class="bi bi-plus-circle me-2"></i> Upload Video Baru
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-@endsection
-
-@section('scripts')
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    // Elements
-    const dropZone = document.getElementById('dropZone');
-    const videoInput = document.getElementById('videoInput');
-    const btnSelectFile = document.getElementById('btnSelectFile');
-    const btnChangeFile = document.getElementById('btnChangeFile');
-    const btnOptimize = document.getElementById('btnOptimize');
-    const btnNewVideo = document.getElementById('btnNewVideo');
-    const btnDownload = document.getElementById('btnDownload');
-
-    const uploadSection = document.getElementById('uploadSection');
-    const videoInfoSection = document.getElementById('videoInfoSection');
-    const processingSection = document.getElementById('processingSection');
-    const resultSection = document.getElementById('resultSection');
-
-    let currentVideoId = null;
-
-    // CSRF Token setup
-    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-
-    // Show specific section
-    function showSection(section) {
-        [uploadSection, videoInfoSection, processingSection, resultSection].forEach(s => s.style.display = 'none');
-        section.style.display = 'block';
-    }
-
-    // Update step indicator
-    function setStep(num) {
-        for (let i = 1; i <= 4; i++) {
-            const step = document.getElementById('step' + i);
-            const conn = document.getElementById('conn' + (i - 1));
-            step.classList.remove('active', 'completed');
-            if (conn) conn.classList.remove('active');
-
-            if (i < num) {
-                step.classList.add('completed');
-                if (conn) conn.classList.add('active');
-            } else if (i === num) {
-                step.classList.add('active');
-                if (conn) conn.classList.add('active');
-            }
-        }
-    }
-
-    // Format file size
-    function formatSize(bytes) {
-        const units = ['B', 'KB', 'MB', 'GB'];
-        let i = 0;
-        while (bytes >= 1024 && i < units.length - 1) {
-            bytes /= 1024;
-            i++;
-        }
-        return bytes.toFixed(2) + ' ' + units[i];
-    }
-
-    // Upload video — animated progress with real upload tracking
-    async function uploadVideo(file) {
-        const formData = new FormData();
-        formData.append('video', file);
-
-        // Show upload overlay
-        const overlay = document.getElementById('uploadOverlay');
-        const ringFill = document.getElementById('uploadRingFill');
-        const percentEl = document.getElementById('uploadPercent');
-        const fileNameEl = document.getElementById('uploadFileName');
-        const statusEl = document.getElementById('uploadStatus');
-        const particlesEl = document.getElementById('uploadParticles');
-
-        overlay.style.display = 'flex';
-        fileNameEl.textContent = file.name;
-
-        // Spawn floating particles
-        particlesEl.innerHTML = '';
-        for (let i = 0; i < 15; i++) {
-            const p = document.createElement('div');
-            p.className = 'upload-particle';
-            p.style.left = Math.random() * 100 + '%';
-            p.style.animationDelay = Math.random() * 2 + 's';
-            p.style.animationDuration = (1.5 + Math.random() * 1.5) + 's';
-            particlesEl.appendChild(p);
-        }
-
-        // SVG ring circumference
-        const circumference = 2 * Math.PI * 54; // r=54
-
-        function setProgress(pct) {
-            const offset = circumference - (pct / 100) * circumference;
-            ringFill.style.strokeDashoffset = offset;
-            percentEl.textContent = Math.round(pct) + '%';
-        }
-
-        // Use XMLHttpRequest for real upload progress
-        return new Promise((resolve) => {
-            const xhr = new XMLHttpRequest();
-
-            xhr.upload.addEventListener('progress', (e) => {
-                if (e.lengthComputable) {
-                    const pct = (e.loaded / e.total) * 100;
-                    setProgress(pct);
-
-                    // Update status text based on progress
-                    if (pct < 30) statusEl.textContent = 'Mengupload video...';
-                    else if (pct < 70) statusEl.textContent = 'Mengirim data...';
-                    else if (pct < 95) statusEl.textContent = 'Hampir selesai...';
-                    else statusEl.textContent = 'Memproses di server...';
-                }
-            });
-
-            xhr.addEventListener('load', () => {
-                if (xhr.status === 200) {
-                    const data = JSON.parse(xhr.responseText);
-                    if (data.success) {
-                        setProgress(100);
-                        statusEl.textContent = 'Upload berhasil!';
-
-                        currentVideoId = data.video.id;
-                        document.getElementById('videoName').textContent = data.video.name;
-                        document.getElementById('videoDuration').textContent = data.video.duration;
-                        document.getElementById('videoResolution').textContent = data.video.resolution;
-                        document.getElementById('videoSize').textContent = data.video.size;
-
-                        setTimeout(() => {
-                            overlay.style.display = 'none';
-                            showSection(videoInfoSection);
-                            setStep(2);
-                        }, 600);
-                    } else {
-                        overlay.style.display = 'none';
-                        alert('Error: ' + (data.message || 'Gagal mengupload video.'));
-                    }
-                } else {
-                    overlay.style.display = 'none';
-                    alert('Upload gagal. Coba lagi.');
-                }
-                resolve();
-            });
-
-            xhr.addEventListener('error', () => {
-                overlay.style.display = 'none';
-                alert('Terjadi kesalahan saat mengupload video.');
-                resolve();
-            });
-
-            xhr.open('POST', '{{ route("video.upload") }}');
-            xhr.setRequestHeader('X-CSRF-TOKEN', csrfToken);
-            xhr.setRequestHeader('Accept', 'application/json');
-            xhr.send(formData);
-        });
-    }
-
-    // Optimize video — animated progress stages
-    async function optimizeVideo() {
-        if (!currentVideoId) return;
-
-        showSection(processingSection);
-        setStep(3);
-        btnOptimize.disabled = true;
-
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+        const videoInput = document.getElementById('videoInput');
+        const btnProcess = document.getElementById('btnProcess');
+        const progressSection = document.getElementById('progressSection');
         const progressBar = document.getElementById('progressBar');
         const progressText = document.getElementById('progressText');
-        const progressPercent = document.getElementById('progressPercent');
+        const resultSection = document.getElementById('resultSection');
+        const btnDownload = document.getElementById('btnDownload');
+        const btnReset = document.getElementById('btnReset');
+        let currentVideoId = null;
 
-        // Reset steps
-        for (let i = 1; i <= 4; i++) {
-            const s = document.getElementById('pStep' + i);
-            s.classList.remove('active', 'done');
-        }
+        // File select
+        videoInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
 
-        // Animated progress stages
-        function setPStep(num) {
-            for (let i = 1; i <= 4; i++) {
-                const s = document.getElementById('pStep' + i);
-                s.classList.remove('active', 'done');
-                if (i < num) s.classList.add('done');
-                else if (i === num) s.classList.add('active');
+            // Show preview
+            const url = URL.createObjectURL(file);
+            document.getElementById('videoPreview').src = url;
+            document.getElementById('videoPreviewContainer').style.display = 'block';
+            document.getElementById('vSize').textContent = (file.size / 1024 / 1024).toFixed(2) + ' MB';
+            document.getElementById('vFmt').textContent = file.name.split('.').pop().toUpperCase();
+
+            // Upload
+            uploadVideo(file);
+        });
+
+        async function uploadVideo(file) {
+            btnProcess.disabled = true;
+            btnProcess.textContent = 'Uploading...';
+
+            const formData = new FormData();
+            formData.append('video', file);
+
+            try {
+                const res = await fetch('/upload', {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                    body: formData
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    currentVideoId = data.video.id;
+                    document.getElementById('vDur').textContent = data.video.duration;
+                    document.getElementById('vRes').textContent = data.video.resolution;
+                    btnProcess.disabled = false;
+                    btnProcess.textContent = 'Process Video';
+                } else {
+                    alert(data.message || 'Upload gagal');
+                    btnProcess.textContent = 'Process Video';
+                }
+            } catch (err) {
+                alert('Upload error');
+                btnProcess.textContent = 'Process Video';
             }
         }
 
-        function animatePercent(target, duration) {
-            const start = parseInt(progressPercent.textContent) || 0;
-            const startTime = Date.now();
-            const tick = () => {
-                const elapsed = Date.now() - startTime;
-                const p = Math.min(elapsed / duration, 1);
-                const current = Math.round(start + (target - start) * p);
-                progressPercent.textContent = current + '%';
-                progressBar.style.width = current + '%';
-                if (p < 1) requestAnimationFrame(tick);
-            };
-            tick();
-        }
+        // Process
+        btnProcess.addEventListener('click', async function() {
+            if (!currentVideoId) return;
 
-        // Stage 1: Analisis
-        setPStep(1);
-        progressText.textContent = 'Menganalisis codec dan resolusi...';
-        animatePercent(25, 800);
+            btnProcess.disabled = true;
+            btnProcess.textContent = 'Processing...';
+            progressSection.style.display = 'block';
+            resultSection.style.display = 'none';
 
-        await new Promise(r => setTimeout(r, 1000));
+            // Animate progress
+            let pct = 0;
+            const interval = setInterval(() => {
+                if (pct < 90) {
+                    pct += Math.random() * 3;
+                    progressBar.value = Math.min(pct, 90);
+                    progressText.textContent = pct < 30 ? 'Menganalisis video...' : pct < 60 ? 'Encoding H.264 High...' : 'Optimasi untuk TikTok...';
+                }
+            }, 500);
 
-        // Stage 2: Encode (start API call)
-        setPStep(2);
-        progressText.textContent = 'Encoding H.264 High Profile...';
-        animatePercent(50, 600);
+            try {
+                const res = await fetch(`/optimize/${currentVideoId}`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' }
+                });
+                const data = await res.json();
 
-        try {
-            const res = await fetch(`/optimize/${currentVideoId}`, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-            });
-            const data = await res.json();
+                clearInterval(interval);
+                progressBar.value = 100;
+                progressText.textContent = 'Selesai!';
 
-            if (data.success) {
-                // Stage 3: Optimize
-                setPStep(3);
-                progressText.textContent = 'Mengoptimalkan untuk TikTok...';
-                animatePercent(85, 500);
-
-                await new Promise(r => setTimeout(r, 600));
-
-                // Stage 4: Selesai
-                setPStep(4);
-                progressText.textContent = 'Video siap diupload!';
-                animatePercent(100, 400);
-
-                document.getElementById('resultOriginalSize').textContent = data.video.original_size;
-                document.getElementById('resultOptimizedSize').textContent = data.video.optimized_size;
-                document.getElementById('resultSavings').textContent = data.video.savings_percent + '%';
-                document.getElementById('resultDuration').textContent = data.video.duration;
-                document.getElementById('resultResolution').textContent = data.video.resolution;
-                btnDownload.href = `/download/${currentVideoId}`;
-
-                const videoPreview = document.getElementById('videoPreview');
-                videoPreview.src = `/stream/${currentVideoId}`;
-                videoPreview.load();
-
-                await new Promise(r => setTimeout(r, 800));
-                showSection(resultSection);
-                setStep(4);
-            } else {
-                alert(data.message || 'Gagal mengoptimalkan video.');
-                showSection(videoInfoSection);
-                setStep(2);
+                if (data.success) {
+                    setTimeout(() => {
+                        progressSection.style.display = 'none';
+                        document.getElementById('rOrig').textContent = data.video.original_size;
+                        document.getElementById('rOpt').textContent = data.video.optimized_size;
+                        document.getElementById('rRes').textContent = data.video.resolution;
+                        btnDownload.href = `/download/${currentVideoId}`;
+                        document.getElementById('resultVideo').src = `/stream/${currentVideoId}`;
+                        resultSection.style.display = 'block';
+                        btnProcess.textContent = 'Process Video';
+                        btnProcess.disabled = false;
+                    }, 500);
+                } else {
+                    alert(data.message || 'Gagal optimasi');
+                    btnProcess.textContent = 'Process Video';
+                    btnProcess.disabled = false;
+                }
+            } catch (err) {
+                clearInterval(interval);
+                alert('Error');
+                btnProcess.textContent = 'Process Video';
+                btnProcess.disabled = false;
             }
-        } catch (err) {
-            alert('Terjadi kesalahan.');
-            showSection(videoInfoSection);
-            setStep(2);
-        } finally {
-            btnOptimize.disabled = false;
-        }
-    }
+        });
 
-    // Event Listeners
-    btnSelectFile.addEventListener('click', () => videoInput.click());
-
-    videoInput.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            uploadVideo(e.target.files[0]);
-        }
+        // Reset
+        btnReset.addEventListener('click', function() {
+            currentVideoId = null;
+            videoInput.value = '';
+            document.getElementById('videoPreviewContainer').style.display = 'none';
+            resultSection.style.display = 'none';
+            progressSection.style.display = 'none';
+            btnProcess.disabled = true;
+            btnProcess.textContent = 'Process Video';
+            document.getElementById('resultVideo').src = '';
+        });
     });
-
-    // Drag & Drop
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.classList.add('drag-over');
-    });
-
-    dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('drag-over');
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropZone.classList.remove('drag-over');
-        if (e.dataTransfer.files.length > 0) {
-            uploadVideo(e.dataTransfer.files[0]);
-        }
-    });
-
-    dropZone.addEventListener('click', (e) => {
-        if (e.target === dropZone || e.target.closest('.upload-zone') && !e.target.closest('button')) {
-            videoInput.click();
-        }
-    });
-
-    btnChangeFile.addEventListener('click', () => {
-        showSection(uploadSection);
-        setStep(1);
-        currentVideoId = null;
-        videoInput.value = '';
-    });
-
-    btnOptimize.addEventListener('click', optimizeVideo);
-
-    btnNewVideo.addEventListener('click', () => {
-        showSection(uploadSection);
-        setStep(1);
-        currentVideoId = null;
-        videoInput.value = '';
-        // Pause and reset preview
-        const vp = document.getElementById('videoPreview');
-        vp.pause();
-        vp.removeAttribute('src');
-        vp.load();
-    });
-});
-</script>
-@endsection
+    </script>
+</body>
+</html>
