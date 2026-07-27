@@ -164,14 +164,6 @@ class FFmpegService
                 throw new \Exception('Output file missing or empty');
             }
 
-            // Verify output is valid MP4
-            $checkCmd = "\"$ffprobe\" -v quiet -print_format json -show_format \"$outputPath\" 2>&1";
-            $checkJson = shell_exec(str_replace('$ffprobe', $ffmpeg ? 'ffprobe' : 'ffprobe', $checkCmd));
-            $checkData = json_decode($checkJson, true);
-            if (!$checkData || !isset($checkData['format'])) {
-                Log::warning("Output file may not be valid MP4, but file exists");
-            }
-
             // Hapus input file hemat storage
             @unlink($inputPath);
 
