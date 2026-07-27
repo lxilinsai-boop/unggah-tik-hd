@@ -425,40 +425,28 @@
                         </div>
                         <div class="row g-2">
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">Codec</span>
-                                </div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">H.264 (Copy)</div>
+                                <div><span style="color:#888;font-size:0.75rem">Codec</span></div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">H.264 High</div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">Audio</span>
-                                </div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">AAC (Copy)</div>
+                                <div><span style="color:#888;font-size:0.75rem">Audio</span></div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">AAC 256kbps</div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">FPS</span>
-                                </div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">Tetap Asli</div>
+                                <div><span style="color:#888;font-size:0.75rem">FPS</span></div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">30</div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">Quality</span>
-                                </div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">100% Asli</div>
+                                <div><span style="color:#888;font-size:0.75rem">Quality</span></div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">CRF 18 (HD)</div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">Resolusi</span>
-                                </div>
-                                <div style="color:#fff;font-weight:600;font-size:0.85rem">Tetap Asli</div>
+                                <div><span style="color:#888;font-size:0.75rem">Resolusi</span></div>
+                                <div style="color:#fff;font-weight:600;font-size:0.85rem">1080p Lanczos</div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <div class="d-flex align-items-center gap-1">
-                                    <span style="color:#888;font-size:0.75rem">Method</span>
-                                </div>
-                                <div style="color:#22c55e;font-weight:600;font-size:0.85rem">No Compress</div>
+                                <div><span style="color:#888;font-size:0.75rem">Method</span></div>
+                                <div style="color:#22c55e;font-weight:600;font-size:0.85rem">HD Anti Blur</div>
                             </div>
                         </div>
                     </div>

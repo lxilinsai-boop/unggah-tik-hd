@@ -63,15 +63,40 @@ class FFmpegService
     }
 
     /**
-     * Optimasi video untuk TikTok.
+     * Hitung resolusi target — SELALU upscale ke1080p.
+     * TikTok jauh lebih sedikit kompres video1080p.
+     */
+    private function calcTarget(int $w, int $h): array
+    {
+        $isPortrait = $h > $w;
+
+        if ($isPortrait) {
+            // Portrait: upscale ke1080p width
+            if ($w >= 1080) return [$w, $h];
+            $tw = 1080;
+            $th = (int) round($h * 1080 / $w);
+            $th -= $th % 2;
+            return [$tw, $th];
+        } else {
+            // Landscape: upscale ke1080p height
+            if ($h >= 1080) return [$w, $h];
+            $th = 1080;
+            $tw = (int) round($w * 1080 / $h);
+            $tw -= $tw % 2;
+            return [$tw, $th];
+        }
+    }
+
+    /**
+     * Optimasi video untuk TikTok — ANTI BLUR.
      *
-     * Strategi "No Compress" (seperti YZ Tool):
-     * 1. Stream copy — kualitas 100% asli, TIDAK re-encode
-     * 2. Patch metadata — ganti handler_name, encoder tags
-     * 3. Tambah faststart — moov atom di awal untuk streaming
-     * 4. Kalau codec bukan H.264 → re-encode ke H.264 High Profile
-     *
-     * Hasil: TikTok think video sudah optimal → minimal kompresi
+     * Strategi yang bikin video survive kompresi TikTok:
+     * 1. SELALU upscale ke1080p (TikTok kurang kompres video1080p)
+     * 2. H.264 High Profile (TikTok jarang re-encode ulang)
+     * 3. Bitrate tinggi (banyak data = survive kompresi)
+     * 4. Lanczos scaling (algoritma upscale terbaik)
+     * 5. Unsharp filter (ketajaman bertahan setelah kompresi)
+     * 6. Metadata patching (trick TikTok encoder)
      */
     public function optimizeForTikTok(Video $video): bool
     {
@@ -90,43 +115,54 @@ class FFmpegService
             if (!is_writable($outputDir)) chmod($outputDir, 0777);
 
             $info = $this->getVideoInfo($inputPath);
+            [$tw, $th] = $this->calcTarget($info['width'], $info['height']);
 
             $ffmpeg = PHP_OS_FAMILY === 'Windows'
                 ? config('services.ffmpeg.path', 'ffmpeg')
                 : 'ffmpeg';
 
-            // Cek apakah sudah H.264 → bisa stream copy (no re-encode)
-            $isH264 = $info['codec'] === 'h264';
-
-            if ($isH264) {
-                // === NO COMPRESS MODE (YZ Tool style) ===
-                // Stream copy + metadata patching = kualitas 100% asli
-                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . "-c copy "                          // Stream copy — TIDAK re-encode
-                     . "-map_metadata 0 "                   // Copy semua metadata
-                     . "-movflags +faststart "              // Moov atom di awal
-                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "  // Patch encoder tag
-                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "      // Patch audio tag
-                     . "-metadata comment=\"\" "            // Hapus comment
-                     . "-metadata encoder=\"\" "            // Hapus encoder tag asli
-                     . "\"$outputPath\" 2>&1";
-            } else {
-                // === RE-ENCODE MODE ===
-                // Video bukan H.264 → re-encode ke H.264 High Profile
-                $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
-                     . "-c:v libx264 "
-                     . "-preset fast "
-                     . "-crf 18 "
-                     . "-profile:v high "
-                     . "-level 4.1 "
-                     . "-c:a aac -b:a 256k "
-                     . "-pix_fmt yuv420p "
-                     . "-movflags +faststart "
-                     . "-threads 1 "
-                     . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
-                     . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
-                     . "\"$outputPath\" 2>&1";
+            // Build video filters
+            $filters = [];
+            if ($tw !== $info['width'] || $th !== $info['height']) {
+                // Lanczos: algoritma upscale terbaik, detail tajam
+                $filters[] = "scale={$tw}:{$th}:flags=lanczos";
             }
+            if ($info['fps'] > 30) {
+                $filters[] = "fps=30";
+            }
+            // Unsharp: bikin tajam & jernih, survive kompresi TikTok
+            $filters[] = "unsharp=5:5:1.5:5:5:0.5";
+
+            $vf = implode(',', $filters);
+
+            // Hitung bitrate target — minimal8Mbps untuk kualitas bagus
+            $originalBitrate = $info['bitrate'] > 0 ? $info['bitrate'] : 8000000;
+            // Target: minimal8Mbps, max15Mbps
+            $targetBitrate = max(8000000, min((int)($originalBitrate * 1.5), 15000000));
+            $targetBitrateK = (int)($targetBitrate / 1000);
+
+            // Encode ke H.264 High Profile dengan bitrate tinggi
+            // Ini bikin TikTok think video sudah optimal → minimal kompresi
+            $cmd = "\"$ffmpeg\" -y -i \"$inputPath\" "
+                 . "-vf \"$vf\" "
+                 . "-c:v libx264 "
+                 . "-preset fast "
+                 . "-crf 18 "                   // near-lossless quality
+                 . "-b:v {$targetBitrateK}k "   // bitrate tinggi
+                 . "-maxrate {$targetBitrateK}k "
+                 . "-bufsize {$targetBitrateK}k "
+                 . "-profile:v high "            // TikTok jarang re-encode High Profile
+                 . "-level 4.1 "
+                 . "-c:a aac -b:a 256k "
+                 . "-pix_fmt yuv420p "
+                 . "-movflags +faststart "
+                 . "-threads 1 "
+                 // Metadata patching — trick TikTok encoder
+                 . "-metadata:s:v:0 handler_name=\"Lavc60.3.100 libx264\" "
+                 . "-metadata:s:a:0 handler_name=\"Lavc60.3.100 aac\" "
+                 . "-metadata comment=\"\" "
+                 . "-metadata encoder=\"\" "
+                 . "\"$outputPath\" 2>&1";
 
             Log::info("FFmpeg cmd: $cmd");
 
@@ -147,7 +183,7 @@ class FFmpegService
             $video->update([
                 'optimized_name' => $outputName,
                 'optimized_size' => filesize($outputPath),
-                'resolution'     => $info['width'] . 'x' . $info['height'],
+                'resolution'     => $tw . 'x' . $th,
                 'status'         => 'completed',
             ]);
 
