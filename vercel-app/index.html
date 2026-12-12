@@ -391,19 +391,24 @@
         async function probeAndThumbWithFFmpeg(file) {
             try {
                 document.getElementById('vRes').textContent = 'Mendeteksi...';
+                previewThumbWrap.style.display = 'block';
+                previewThumb.style.display = 'none';
+                codecNote.textContent = '⏳ Video tidak bisa diputar langsung di Chrome, sedang membuat preview via FFmpeg...';
+
                 const ff = await loadFFmpeg();
                 const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
                 const probeName = `probe_in.${ext || 'mp4'}`;
-                const thumbName = 'probe_thumb.jpg';
+                const thumbName = 'probe_thumb.png';
 
                 const buf = new Uint8Array(await file.arrayBuffer());
                 await ff.writeFile(probeName, buf);
 
                 ffmpegLogBuffer = [];
                 captureLogs = true;
-                let code = await ff.exec(['-y', '-ss', '00:00:00.5', '-i', probeName, '-frames:v', '1', '-q:v', '4', thumbName]);
+                // Pakai PNG + scale 480px agar aman untuk semua pixel format (HEVC 10-bit, yuv420p, HDR, dll)
+                let code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
                 if (code !== 0) {
-                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-q:v', '4', thumbName]);
+                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', thumbName]);
                 }
                 captureLogs = false;
 
@@ -412,11 +417,10 @@
                 if (videoLine) {
                     const codecMatch = videoLine.match(/Video:\s*([a-zA-Z0-9_]+)/);
                     if (codecMatch) videoMeta.codec = codecMatch[1].toLowerCase();
-                    const resMatches = [...videoLine.matchAll(/,\s*(\d{2,5})x(\d{2,5})\b/g)];
-                    if (resMatches.length > 0) {
-                        const m = resMatches[0];
-                        videoMeta.width = parseInt(m[1], 10);
-                        videoMeta.height = parseInt(m[2], 10);
+                    const resMatch = videoLine.match(/\b([1-9]\d{2,4})x([1-9]\d{2,4})\b/);
+                    if (resMatch) {
+                        videoMeta.width = parseInt(resMatch[1], 10);
+                        videoMeta.height = parseInt(resMatch[2], 10);
                     }
                 }
                 if (!videoMeta.duration) {
@@ -432,22 +436,24 @@
                     : '-';
 
                 if (code === 0) {
-                    try {
-                        const thumbData = await ff.readFile(thumbName);
-                        if (thumbUrl) URL.revokeObjectURL(thumbUrl);
-                        thumbUrl = URL.createObjectURL(new Blob([thumbData.buffer], { type: 'image/jpeg' }));
-                        previewThumb.src = thumbUrl;
-                        videoPreview.style.display = 'none';
-                        previewThumbWrap.style.display = 'block';
-                        const codecLabel = (videoMeta.codec || 'HEVC/H.265').toUpperCase();
-                        codecNote.textContent = `ℹ️ Codec ${codecLabel} tidak bisa diputar di preview Chrome, tapi akan otomatis dikonversi ke H.264 HD saat klik Process Video.`;
-                    } catch (_) {}
+                    const thumbData = await ff.readFile(thumbName);
+                    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+                    thumbUrl = URL.createObjectURL(new Blob([thumbData.buffer], { type: 'image/png' }));
+                    previewThumb.src = thumbUrl;
+                    previewThumb.style.display = 'block';
+                    videoPreview.style.display = 'none';
+                    const codecLabel = (videoMeta.codec || 'HEVC/H.265').toUpperCase();
+                    codecNote.textContent = `ℹ️ Codec ${codecLabel} tidak didukung preview Chrome — klik Process Video untuk konversi ke H.264 HD agar tampil normal di semua perangkat.`;
+                } else {
+                    const codecLabel = (videoMeta.codec || 'unknown').toUpperCase();
+                    codecNote.textContent = `⚠️ Preview tidak bisa ditampilkan (codec: ${codecLabel}), tapi kamu tetap bisa klik Process Video untuk konversi ke H.264 HD.`;
                 }
 
                 try { await ff.deleteFile(probeName); } catch (_) {}
                 try { await ff.deleteFile(thumbName); } catch (_) {}
             } catch (e) {
                 captureLogs = false;
+                codecNote.textContent = '⚠️ Gagal membuat preview: ' + (e && e.message ? e.message : e);
             }
         }
 
