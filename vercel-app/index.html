@@ -195,6 +195,7 @@
                 <video id="videoPreview" controls playsinline style="width:100%; max-height:460px; object-fit:contain; display:block;"></video>
                 <div id="previewThumbWrap" style="display:none;">
                     <img id="previewThumb" alt="Preview Video" style="width:100%; max-height:460px; object-fit:contain; display:block; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
+                    <button type="button" id="btnBuildPreview" style="display:none; margin-top:8px; width:100%; padding:9px 12px; border-radius:10px; border:1px solid rgba(0,240,255,0.45); background:rgba(0,240,255,0.1); color:#00f0ff; font-weight:700; font-size:0.82rem; cursor:pointer;">▶️ Putar Preview Video di Chrome</button>
                 </div>
                 <div id="codecNote" style="display:none; font-size:0.74rem; color:#ffb800; margin-top:8px; line-height:1.4;"></div>
                 <div class="video-data">
@@ -274,6 +275,7 @@
         const videoPreview = document.getElementById('videoPreview');
         const previewThumbWrap = document.getElementById('previewThumbWrap');
         const previewThumb = document.getElementById('previewThumb');
+        const btnBuildPreview = document.getElementById('btnBuildPreview');
         const codecNote = document.getElementById('codecNote');
         const videoPreviewContainer = document.getElementById('videoPreviewContainer');
         const btnProcess = document.getElementById('btnProcess');
@@ -290,6 +292,7 @@
         let selectedWaMode = 'ios'; // 'ios' (720p ~2.2 Mbps) | 'hd10' (1080p max 10 MB)
         let ffmpeg = null;
         let ffmpegLoaded = false;
+        let ffmpegIsMultiThread = false;
         let ffmpegLoading = null;
         let selectedFile = null;
         let videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
@@ -415,6 +418,7 @@
                             await instance.load({ coreURL, wasmURL, workerURL });
                             ffmpeg = instance;
                             ffmpegLoaded = true;
+                            ffmpegIsMultiThread = true;
                             engineStatus.className = 'engine-status ready';
                             engineStatus.innerHTML = '<span>⚡ Multi-Core Turbo Engine Ready</span>';
                             if (selectedFile) btnProcess.disabled = false;
@@ -456,6 +460,12 @@
 
         loadFFmpeg().catch(() => {});
 
+        function getThreadArgs() {
+            if (!ffmpegIsMultiThread) return [];
+            const cores = Math.max(2, Math.min(8, navigator.hardwareConcurrency || 4));
+            return ['-threads', String(cores)];
+        }
+
         async function probeAndThumbWithFFmpeg(file) {
             const runId = ++probeRunId;
             const task = (async () => {
@@ -463,9 +473,10 @@
                     document.getElementById('vRes').textContent = 'Mendeteksi...';
                     previewThumbWrap.style.display = 'block';
                     previewThumb.style.display = 'none';
+                    btnBuildPreview.style.display = 'none';
                     codecNote.style.display = 'block';
                     codecNote.style.color = '#ffb800';
-                    codecNote.textContent = '⏳ Video tidak bisa diputar langsung di Chrome, sedang menyiapkan preview...';
+                    codecNote.textContent = '⏳ Mengambil thumbnail preview...';
 
                     const ff = await loadFFmpeg();
                     if (runId !== probeRunId) return;
@@ -473,7 +484,6 @@
                     const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
                     const probeName = `probe_in.${ext || 'mp4'}`;
                     const thumbName = 'probe_thumb.png';
-                    const prevMp4Name = 'probe_preview.mp4';
 
                     const buf = new Uint8Array(await file.arrayBuffer());
                     await ff.writeFile(probeName, buf);
@@ -483,9 +493,9 @@
                     const seekSec = videoMeta.duration && videoMeta.duration > 1.5
                         ? Math.min(3, videoMeta.duration * 0.25).toFixed(1)
                         : '1.0';
-                    let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=fast_bilinear', thumbName]);
+                    let code = await ff.exec(['-y', ...getThreadArgs(), '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=fast_bilinear', thumbName]);
                     if (code !== 0) {
-                        code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=fast_bilinear', thumbName]);
+                        code = await ff.exec(['-y', ...getThreadArgs(), '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=fast_bilinear', thumbName]);
                     }
                     captureLogs = false;
 
@@ -525,16 +535,52 @@
                         previewThumb.src = thumbUrl;
                         previewThumb.style.display = 'block';
                         videoPreview.style.display = 'none';
-                        codecNote.textContent = '⏳ Membuat preview video agar bisa diputar di Chrome...';
+                        btnBuildPreview.style.display = 'block';
+                        btnBuildPreview.disabled = false;
+                        btnBuildPreview.textContent = '▶️ Putar Preview Video di Chrome';
+                        const codecLabel = (videoMeta.codec || 'HEVC').toUpperCase();
+                        codecNote.style.color = '#00f0ff';
+                        codecNote.textContent = `ℹ️ Video ${videoMeta.width}x${videoMeta.height} (${codecLabel}) siap langsung di-Process Video, atau klik tombol di atas jika ingin memutar preview.`;
                     }
 
-                    // Preview HD 720p super cepat (ultrafast + CRF 18 + audio copy) — tampil cepat & tajam seperti aslinya!
+                    try { await ff.deleteFile(probeName); } catch (_) {}
+                    try { await ff.deleteFile(thumbName); } catch (_) {}
+                } catch (e) {
+                    captureLogs = false;
+                    if (runId === probeRunId) {
+                        codecNote.textContent = '⚠️ Gagal membaca preview: ' + (e && e.message ? e.message : e);
+                    }
+                }
+            })();
+            activeProbeTask = task;
+            await task;
+            if (activeProbeTask === task) activeProbeTask = null;
+        }
+
+        btnBuildPreview.addEventListener('click', async function() {
+            if (!selectedFile) return;
+            const runId = probeRunId;
+            btnBuildPreview.disabled = true;
+            btnBuildPreview.textContent = '⏳ Menyiapkan video preview...';
+            codecNote.style.color = '#ffb800';
+            codecNote.textContent = '⏳ Mengonversi preview agar bisa diputar di Chrome...';
+
+            const task = (async () => {
+                try {
+                    const ff = await loadFFmpeg();
+                    const ext = (selectedFile.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const probeName = `prev_in.${ext || 'mp4'}`;
+                    const prevMp4Name = 'probe_preview.mp4';
+
+                    const buf = new Uint8Array(await selectedFile.arrayBuffer());
+                    await ff.writeFile(probeName, buf);
+
                     const [pw, ph] = calcTarget(videoMeta.width, videoMeta.height, 720, false);
                     const prevScale = (pw && ph)
                         ? `scale=${pw}:${ph}:flags=fast_bilinear`
                         : 'scale=720:-2:flags=fast_bilinear';
                     const basePrevArgs = [
-                        '-y', '-i', probeName,
+                        '-y', ...getThreadArgs(), '-i', probeName,
                         '-vf', prevScale,
                         '-c:v', 'libx264',
                         '-preset', 'ultrafast',
@@ -559,28 +605,25 @@
                         videoPreview.src = playablePreviewUrl;
                         videoPreview.style.display = 'block';
                         previewThumbWrap.style.display = 'none';
-                        const codecLabel = (videoMeta.codec || 'HEVC').toUpperCase();
                         codecNote.style.color = '#00ff66';
-                        codecNote.textContent = `✅ Preview siap diputar di Chrome (video asli ${videoMeta.width}x${videoMeta.height} ${codecLabel} tetap dipakai saat Process Video).`;
+                        codecNote.textContent = `✅ Preview HD siap diputar (file asli ${videoMeta.width}x${videoMeta.height} tetap dipakai saat Process Video).`;
                     } else if (runId === probeRunId) {
-                        const codecLabel = (videoMeta.codec || 'HEVC').toUpperCase();
-                        codecNote.textContent = `ℹ️ Codec ${codecLabel} — klik Process Video untuk konversi ke H.264 HD.`;
+                        btnBuildPreview.disabled = false;
+                        btnBuildPreview.textContent = '▶️ Coba Lagi Putar Preview';
+                        codecNote.textContent = '⚠️ Gagal membuat preview, langsung klik Process Video saja.';
                     }
 
                     try { await ff.deleteFile(probeName); } catch (_) {}
-                    try { await ff.deleteFile(thumbName); } catch (_) {}
                     try { await ff.deleteFile(prevMp4Name); } catch (_) {}
                 } catch (e) {
-                    captureLogs = false;
-                    if (runId === probeRunId) {
-                        codecNote.textContent = '⚠️ Gagal membuat preview: ' + (e && e.message ? e.message : e);
-                    }
+                    btnBuildPreview.disabled = false;
+                    btnBuildPreview.textContent = '▶️ Putar Preview Video di Chrome';
                 }
             })();
             activeProbeTask = task;
             await task;
             if (activeProbeTask === task) activeProbeTask = null;
-        }
+        });
 
         videoInput.addEventListener('change', function(e) {
             const file = e.target.files[0];
@@ -667,7 +710,7 @@
                 const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, hdMode);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
 
-                let args = ['-y', '-i', inputName];
+                let args = ['-y', ...getThreadArgs(), '-i', inputName];
 
                 // Lanczos mempertahankan ketajaman asli (jauh lebih tajam dari bicubic saat 1440p -> 1080p)
                 const buildScaleFilter = (forceFps30) => {
