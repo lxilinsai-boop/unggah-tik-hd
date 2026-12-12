@@ -178,6 +178,10 @@
             </div>
             <div id="videoPreviewContainer">
                 <video id="videoPreview" controls muted playsinline></video>
+                <div id="previewThumbWrap" style="display:none;">
+                    <img id="previewThumb" alt="Preview Video" style="width:100%; max-height:380px; object-fit:contain; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
+                    <div id="codecNote" style="font-size:0.74rem; color:#ffb800; margin-top:6px; line-height:1.4;"></div>
+                </div>
                 <div class="video-data">
                     <div>Size: <span id="vSize">-</span></div>
                     <div>Durasi: <span id="vDur">-</span></div>
@@ -257,6 +261,9 @@
         const presetInfo = document.getElementById('presetInfo');
         const videoInput = document.getElementById('videoInput');
         const videoPreview = document.getElementById('videoPreview');
+        const previewThumbWrap = document.getElementById('previewThumbWrap');
+        const previewThumb = document.getElementById('previewThumb');
+        const codecNote = document.getElementById('codecNote');
         const videoPreviewContainer = document.getElementById('videoPreviewContainer');
         const btnProcess = document.getElementById('btnProcess');
         const progressSection = document.getElementById('progressSection');
@@ -273,9 +280,12 @@
         let ffmpegLoaded = false;
         let ffmpegLoading = null;
         let selectedFile = null;
-        let videoMeta = { width: 0, height: 0, duration: 0 };
+        let videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
         let previewUrl = null;
+        let thumbUrl = null;
         let outputUrl = null;
+        let ffmpegLogBuffer = [];
+        let captureLogs = false;
 
         document.querySelectorAll('.platform-btn').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -335,6 +345,10 @@
                 const { FFmpeg } = window.FFmpegWASM;
                 const instance = new FFmpeg();
 
+                instance.on('log', ({ message }) => {
+                    if (captureLogs && message) ffmpegLogBuffer.push(message);
+                });
+
                 instance.on('progress', ({ progress }) => {
                     const pct = Math.max(0, Math.min(99, Math.round(progress * 100)));
                     progressBar.value = pct;
@@ -374,15 +388,82 @@
 
         loadFFmpeg().catch(() => {});
 
+        async function probeAndThumbWithFFmpeg(file) {
+            try {
+                document.getElementById('vRes').textContent = 'Mendeteksi...';
+                const ff = await loadFFmpeg();
+                const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const probeName = `probe_in.${ext || 'mp4'}`;
+                const thumbName = 'probe_thumb.jpg';
+
+                const buf = new Uint8Array(await file.arrayBuffer());
+                await ff.writeFile(probeName, buf);
+
+                ffmpegLogBuffer = [];
+                captureLogs = true;
+                let code = await ff.exec(['-y', '-ss', '00:00:00.5', '-i', probeName, '-frames:v', '1', '-q:v', '4', thumbName]);
+                if (code !== 0) {
+                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-q:v', '4', thumbName]);
+                }
+                captureLogs = false;
+
+                const logs = ffmpegLogBuffer.join('\n');
+                const videoLine = logs.split('\n').find(l => l.includes('Video:'));
+                if (videoLine) {
+                    const codecMatch = videoLine.match(/Video:\s*([a-zA-Z0-9_]+)/);
+                    if (codecMatch) videoMeta.codec = codecMatch[1].toLowerCase();
+                    const resMatches = [...videoLine.matchAll(/,\s*(\d{2,5})x(\d{2,5})\b/g)];
+                    if (resMatches.length > 0) {
+                        const m = resMatches[0];
+                        videoMeta.width = parseInt(m[1], 10);
+                        videoMeta.height = parseInt(m[2], 10);
+                    }
+                }
+                if (!videoMeta.duration) {
+                    const durMatch = logs.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+                    if (durMatch) {
+                        videoMeta.duration = parseInt(durMatch[1], 10) * 3600 + parseInt(durMatch[2], 10) * 60 + parseFloat(durMatch[3]);
+                        document.getElementById('vDur').textContent = formatDuration(videoMeta.duration);
+                    }
+                }
+
+                document.getElementById('vRes').textContent = videoMeta.width && videoMeta.height
+                    ? `${videoMeta.width}x${videoMeta.height}`
+                    : '-';
+
+                if (code === 0) {
+                    try {
+                        const thumbData = await ff.readFile(thumbName);
+                        if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+                        thumbUrl = URL.createObjectURL(new Blob([thumbData.buffer], { type: 'image/jpeg' }));
+                        previewThumb.src = thumbUrl;
+                        videoPreview.style.display = 'none';
+                        previewThumbWrap.style.display = 'block';
+                        const codecLabel = (videoMeta.codec || 'HEVC/H.265').toUpperCase();
+                        codecNote.textContent = `ℹ️ Codec ${codecLabel} tidak bisa diputar di preview Chrome, tapi akan otomatis dikonversi ke H.264 HD saat klik Process Video.`;
+                    } catch (_) {}
+                }
+
+                try { await ff.deleteFile(probeName); } catch (_) {}
+                try { await ff.deleteFile(thumbName); } catch (_) {}
+            } catch (e) {
+                captureLogs = false;
+            }
+        }
+
         videoInput.addEventListener('change', function(e) {
             const file = e.target.files[0];
             if (!file) return;
 
             selectedFile = file;
+            videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
             resultSection.style.display = 'none';
             progressSection.style.display = 'none';
+            previewThumbWrap.style.display = 'none';
+            videoPreview.style.display = 'block';
 
             if (previewUrl) URL.revokeObjectURL(previewUrl);
+            if (thumbUrl) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; }
             previewUrl = URL.createObjectURL(file);
 
             videoPreview.src = previewUrl;
@@ -393,23 +474,23 @@
             document.getElementById('vRes').textContent = 'Membaca...';
 
             videoPreview.onloadedmetadata = function() {
-                videoMeta = {
-                    width: videoPreview.videoWidth || 0,
-                    height: videoPreview.videoHeight || 0,
-                    duration: videoPreview.duration || 0
-                };
+                videoMeta.width = videoPreview.videoWidth || 0;
+                videoMeta.height = videoPreview.videoHeight || 0;
+                videoMeta.duration = videoPreview.duration || 0;
+
                 document.getElementById('vDur').textContent = formatDuration(videoMeta.duration);
-                document.getElementById('vRes').textContent = videoMeta.width && videoMeta.height
-                    ? `${videoMeta.width}x${videoMeta.height}`
-                    : '-';
+                if (videoMeta.width && videoMeta.height) {
+                    document.getElementById('vRes').textContent = `${videoMeta.width}x${videoMeta.height}`;
+                } else {
+                    // Browser tidak bisa decode video track (misal HEVC/H.265) -> pakai FFmpeg untuk baca resolusi & thumbnail
+                    probeAndThumbWithFFmpeg(file);
+                }
                 btnProcess.disabled = false;
                 btnProcess.textContent = 'Process Video';
             };
 
             videoPreview.onerror = function() {
-                videoMeta = { width: 0, height: 0, duration: 0 };
-                document.getElementById('vDur').textContent = '-';
-                document.getElementById('vRes').textContent = '-';
+                probeAndThumbWithFFmpeg(file);
                 btnProcess.disabled = false;
                 btnProcess.textContent = 'Process Video';
             };
@@ -447,7 +528,7 @@
                 let args = ['-y', '-i', inputName];
 
                 if (selectedPlatform === 'tiktok') {
-                    if (noCompress && !needsResize) {
+                    if (noCompress && !needsResize && videoMeta.codec === 'h264') {
                         args.push(
                             '-c', 'copy',
                             '-movflags', '+faststart',
@@ -575,11 +656,15 @@
 
         btnReset.addEventListener('click', function() {
             selectedFile = null;
-            videoMeta = { width: 0, height: 0, duration: 0 };
+            videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
             videoInput.value = '';
             videoPreview.src = '';
+            videoPreview.style.display = 'block';
+            previewThumbWrap.style.display = 'none';
+            previewThumb.src = '';
             resultVideo.src = '';
             if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+            if (thumbUrl) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; }
             if (outputUrl) { URL.revokeObjectURL(outputUrl); outputUrl = null; }
             videoPreviewContainer.style.display = 'none';
             resultSection.style.display = 'none';
