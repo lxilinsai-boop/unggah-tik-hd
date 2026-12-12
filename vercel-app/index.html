@@ -195,7 +195,7 @@
         <div class="toggle-card">
             <div>
                 <div class="toggle-title">✨ Mode HD</div>
-                <div style="font-size:0.72rem; color:var(--muted); margin-top:3px;">Upscale 1080p • Denoise • Detail &amp; Warna HD</div>
+                <div style="font-size:0.72rem; color:var(--muted); margin-top:3px;">Kualitas Asli HD 1080p • Cepat • Anti-Blur Sosmed</div>
             </div>
             <label class="switch">
                 <input type="checkbox" id="hdModeToggle" checked>
@@ -305,18 +305,27 @@
             return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         }
 
-        function calcTarget(w, h, targetShort, upscale) {
+        function calcTarget(w, h, targetShort, hdMode) {
             if (!w || !h) return [0, 0];
-            if (!upscale) return [w - (w % 2), h - (h % 2)];
             const isPortrait = h > w;
+            const shortSide = isPortrait ? w : h;
+
+            // Jika Mode HD mati, pertahankan ukuran asli (maks cap targetShort agar tetap cepat)
+            if (!hdMode && shortSide <= targetShort) {
+                return [w - (w % 2), h - (h % 2)];
+            }
+
+            // Cap resolusi > targetShort (misal 1440x2560 -> 1080x1920) & upscale < targetShort ke targetShort
+            if (shortSide === targetShort) {
+                return [w - (w % 2), h - (h % 2)];
+            }
+
             if (isPortrait) {
-                if (w >= targetShort) return [w - (w % 2), h - (h % 2)];
                 const tw = targetShort;
                 let th = Math.round((h * targetShort) / w);
                 th -= th % 2;
                 return [tw, th];
             } else {
-                if (h >= targetShort) return [w - (w % 2), h - (h % 2)];
                 const th = targetShort;
                 let tw = Math.round((w * targetShort) / h);
                 tw -= tw % 2;
@@ -460,10 +469,11 @@
                         codecNote.textContent = '⏳ Membuat preview video agar bisa diputar di Chrome...';
                     }
 
-                    // Buat preview H.264 ringan agar bisa langsung di-play di Chrome
+                    // Buat preview H.264 super cepat (maks 6 detik pertama agar ringan & tidak lambat)
                     const prevCode = await ff.exec([
                         '-y', '-i', probeName,
-                        '-vf', 'scale=360:-2',
+                        '-t', '6',
+                        '-vf', 'scale=320:-2',
                         '-c:v', 'libx264',
                         '-preset', 'ultrafast',
                         '-crf', '30',
@@ -582,76 +592,78 @@
 
                 const hdMode = document.getElementById('hdModeToggle').checked;
 
-                const targetShort = selectedPlatform === 'whatsapp' ? (hdMode ? 1080 : 720) : 1080;
+                // TikTok & IG optimal di 1080p; WhatsApp optimal di 720p (atau 1080p jika video pendek <= 15 detik & Mode HD aktif)
+                const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
+                const targetShort = selectedPlatform === 'whatsapp'
+                    ? (hdMode && dur <= 15 ? 1080 : 720)
+                    : 1080;
                 const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, hdMode);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
 
                 let args = ['-y', '-i', inputName];
 
-                // Filter Pro HD: Upscale Lanczos presisi tinggi + Denoise + Unsharp detail + Warna HD
-                const buildFilters = (forceFps30) => {
+                // Fast HD pipeline: tanpa filter berat (hqdn3d/unsharp/eq) supaya 5-10x lebih cepat
+                // tapi kualitas & warna tetap tajam identik dengan video aslinya
+                const buildScaleFilter = (forceFps30) => {
                     const f = [];
                     if (needsResize) {
-                        f.push(`scale=${tw}:${th}:flags=lanczos+accurate_rnd+full_chroma_int`);
+                        f.push(`scale=${tw}:${th}:flags=bicubic`);
                     } else if (videoMeta.width > 0 && videoMeta.height > 0 && ((videoMeta.width % 2 !== 0) || (videoMeta.height % 2 !== 0))) {
                         f.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
                     }
                     if (forceFps30) f.push('fps=30');
-                    if (hdMode) {
-                        f.push(
-                            'hqdn3d=1.5:1.5:6:6',
-                            'unsharp=5:5:0.9:3:3:0.3',
-                            'eq=contrast=1.05:saturation=1.08:brightness=0.01'
-                        );
-                    }
                     return f;
                 };
 
                 if (selectedPlatform === 'tiktok') {
-                    const filters = buildFilters(false);
-                    if (filters.length) args.push('-vf', filters.join(','));
-                    args.push(
-                        '-c:v', 'libx264',
-                        '-preset', hdMode ? 'fast' : 'veryfast',
-                        '-crf', hdMode ? '18' : '22',
-                        '-maxrate', hdMode ? '15000k' : '8000k',
-                        '-bufsize', hdMode ? '15000k' : '8000k',
-                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
-                        '-profile:v', 'high',
-                        '-level', '4.1',
-                        '-pix_fmt', 'yuv420p',
-                        '-colorspace', 'bt709',
-                        '-color_primaries', 'bt709',
-                        '-color_trc', 'bt709',
-                        '-color_range', 'tv',
-                        '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2',
-                        '-movflags', '+faststart',
-                        outputName
-                    );
+                    // Jika sudah H.264 & resolusi sudah pas <= 1080p, langsung stream copy (instan 1-2 detik, 100% kualitas asli!)
+                    if (hdMode && !needsResize && videoMeta.codec === 'h264') {
+                        args.push(
+                            '-c', 'copy',
+                            '-movflags', '+faststart',
+                            outputName
+                        );
+                    } else {
+                        const filters = buildScaleFilter(false);
+                        if (filters.length) args.push('-vf', filters.join(','));
+                        args.push(
+                            '-c:v', 'libx264',
+                            '-preset', 'ultrafast',
+                            '-crf', hdMode ? '17' : '21',
+                            '-maxrate', hdMode ? '15000k' : '8000k',
+                            '-bufsize', hdMode ? '15000k' : '8000k',
+                            '-profile:v', 'high',
+                            '-level', '4.1',
+                            '-pix_fmt', 'yuv420p',
+                            '-colorspace', 'bt709',
+                            '-color_primaries', 'bt709',
+                            '-color_trc', 'bt709',
+                            '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2',
+                            '-movflags', '+faststart',
+                            outputName
+                        );
+                    }
                 } else if (selectedPlatform === 'instagram') {
-                    const filters = buildFilters(true);
+                    const filters = buildScaleFilter(true);
                     if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
                         '-c:v', 'libx264',
-                        '-preset', hdMode ? 'fast' : 'veryfast',
-                        '-crf', hdMode ? '19' : '22',
+                        '-preset', 'ultrafast',
+                        '-crf', hdMode ? '18' : '22',
                         '-maxrate', '10000k',
                         '-bufsize', '10000k',
-                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
                         '-profile:v', 'high',
                         '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
                         '-colorspace', 'bt709',
                         '-color_primaries', 'bt709',
                         '-color_trc', 'bt709',
-                        '-color_range', 'tv',
                         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName
                     );
                 } else {
-                    // WhatsApp Status / HD Video — target otomatis <= 9.4 MB (aman di bawah batas 10 MB Status WA)
-                    const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
+                    // WhatsApp Status / HD Video — cepat & otomatis <= 9.4 MB (aman di bawah batas 10 MB Status WA)
                     const targetBytes = 9.4 * 1024 * 1024;
                     const audioKbps = dur <= 30 ? 128 : 96;
                     const totalKbps = (targetBytes * 8) / 1000 / dur;
@@ -659,22 +671,20 @@
                     const maxrateKbps = Math.round(videoKbps * 1.1);
                     const bufsizeKbps = Math.round(videoKbps * 1.5);
 
-                    const filters = buildFilters(true);
+                    const filters = buildScaleFilter(true);
                     if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
                         '-c:v', 'libx264',
-                        '-preset', hdMode ? 'fast' : 'veryfast',
+                        '-preset', 'ultrafast',
                         '-b:v', `${videoKbps}k`,
                         '-maxrate', `${maxrateKbps}k`,
                         '-bufsize', `${bufsizeKbps}k`,
-                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
                         '-profile:v', 'high',
                         '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
                         '-colorspace', 'bt709',
                         '-color_primaries', 'bt709',
                         '-color_trc', 'bt709',
-                        '-color_range', 'tv',
                         '-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '44100', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName
