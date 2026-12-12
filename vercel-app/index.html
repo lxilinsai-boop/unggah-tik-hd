@@ -159,7 +159,7 @@
                 </button>
                 <button type="button" class="platform-btn" data-platform="whatsapp">
                     <span>💬 WhatsApp</span>
-                    <small>Anti-Buram WA</small>
+                    <small>Maks 10 MB HD</small>
                 </button>
             </div>
             <div class="preset-info" id="presetInfo">
@@ -254,7 +254,7 @@
         const PRESET_DESC = {
             tiktok: 'TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-15 Mbps • AAC 256k',
             instagram: 'Instagram Reels/Story HD: 1080p • 30fps Stabil • BT.709 • 8-10 Mbps • Anti-Blur IG',
-            whatsapp: 'WhatsApp Status/HD: 720p/1080p • 30fps • 3.5-4.5 Mbps • Lolos Kompresi Agresif WA'
+            whatsapp: 'WhatsApp Status/HD: Maks 10 MB otomatis • 720p/1080p • 30fps • BT.709 • Lolos Kompresi WA'
         };
 
         const engineStatus = document.getElementById('engineStatus');
@@ -590,25 +590,32 @@
                         outputName
                     );
                 } else {
-                    // WhatsApp Status / HD Video (lolos kompresi agresif WA)
+                    // WhatsApp Status / HD Video — target otomatis <= 9.5 MB (aman di bawah batas 10 MB Status WA)
+                    const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
+                    const targetBytes = 9.4 * 1024 * 1024; // 9.4 MB buffer aman di bawah 10 MB
+                    const audioKbps = dur <= 30 ? 128 : 96;
+                    const totalKbps = (targetBytes * 8) / 1000 / dur;
+                    const videoKbps = Math.max(400, Math.min(4500, Math.floor(totalKbps - audioKbps)));
+                    const maxrateKbps = Math.round(videoKbps * 1.1);
+                    const bufsizeKbps = Math.round(videoKbps * 1.5);
+
                     const filters = [];
                     if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
                     filters.push('fps=30', 'unsharp=5:5:0.5:5:5:0.2');
                     args.push(
                         '-vf', filters.join(','),
                         '-c:v', 'libx264',
-                        '-preset', 'ultrafast',
-                        '-crf', '21',
-                        '-b:v', '3500k',
-                        '-maxrate', '4500k',
-                        '-bufsize', '6000k',
+                        '-preset', 'veryfast',
+                        '-b:v', `${videoKbps}k`,
+                        '-maxrate', `${maxrateKbps}k`,
+                        '-bufsize', `${bufsizeKbps}k`,
                         '-profile:v', 'high',
                         '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
                         '-colorspace', 'bt709',
                         '-color_primaries', 'bt709',
                         '-color_trc', 'bt709',
-                        '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+                        '-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '44100', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName
                     );

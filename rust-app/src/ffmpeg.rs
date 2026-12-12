@@ -306,7 +306,20 @@ pub async fn optimize_video(
             ]);
         }
         Platform::Whatsapp => {
-            // WhatsApp Status / HD Video: 720p/1080p, 30fps, 3.5-4.5 Mbps (lolos kompresi agresif WA!), bt709, AAC 128k
+            // WhatsApp Status / HD Video: otomatis <= 9.4 MB (aman di bawah batas 10 MB Status WA)
+            let dur = if info.duration_secs > 0.0 {
+                info.duration_secs
+            } else {
+                30.0
+            };
+            let target_bytes = 9.4 * 1024.0 * 1024.0;
+            let audio_kbps: u32 = if dur <= 30.0 { 128 } else { 96 };
+            let total_kbps = (target_bytes * 8.0) / 1000.0 / dur;
+            let video_kbps = ((total_kbps - audio_kbps as f64).floor() as i64)
+                .clamp(400, 4500) as u32;
+            let maxrate_kbps = ((video_kbps as f64) * 1.1).round() as u32;
+            let bufsize_kbps = ((video_kbps as f64) * 1.5).round() as u32;
+
             let mut filters = Vec::new();
             if needs_resize {
                 filters.push(format!("scale={tw}:{th}:flags=lanczos"));
@@ -323,14 +336,12 @@ pub async fn optimize_video(
                 "libx264".into(),
                 "-preset".into(),
                 "veryfast".into(),
-                "-crf".into(),
-                "21".into(),
                 "-b:v".into(),
-                "3500k".into(),
+                format!("{video_kbps}k"),
                 "-maxrate".into(),
-                "4500k".into(),
+                format!("{maxrate_kbps}k"),
                 "-bufsize".into(),
-                "6000k".into(),
+                format!("{bufsize_kbps}k"),
                 "-profile:v".into(),
                 "high".into(),
                 "-level".into(),
@@ -346,7 +357,7 @@ pub async fn optimize_video(
                 "-c:a".into(),
                 "aac".into(),
                 "-b:a".into(),
-                "128k".into(),
+                format!("{audio_kbps}k"),
                 "-ar".into(),
                 "44100".into(),
                 "-ac".into(),
