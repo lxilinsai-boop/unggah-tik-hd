@@ -164,17 +164,17 @@
                 </button>
                 <button type="button" class="platform-btn" data-platform="whatsapp">
                     <span>💬 WhatsApp</span>
-                    <small>iOS / Maks 10 MB</small>
+                    <small>HP / Web PC</small>
                 </button>
             </div>
             <div class="wa-sub-grid" id="waSubGrid">
                 <button type="button" class="wa-sub-btn active" data-wa-mode="ios">
-                    <span>📱 Status WA iOS</span>
-                    <small>720p • ~2.2 Mbps (Anti-Blur)</small>
+                    <span>📱 WA HP (Android/iOS)</span>
+                    <small>Maks 5 MB • Anti-Blur HP</small>
                 </button>
                 <button type="button" class="wa-sub-btn" data-wa-mode="hd10">
-                    <span>💎 WA HD Maks 10 MB</span>
-                    <small>1080p • Klik tombol HD di WA</small>
+                    <span>💻 WA Web / Laptop</span>
+                    <small>Maks 10 MB • Full HD 1080p</small>
                 </button>
             </div>
             <div class="preset-info" id="presetInfo">
@@ -263,8 +263,8 @@
         const PRESET_DESC = {
             tiktok: 'TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-16 Mbps • AAC 256k',
             instagram: 'Instagram Reels/Story HD: 1080p • 30fps Stabil • BT.709 • 8-10 Mbps • Anti-Blur IG',
-            whatsapp_ios: 'Status WA iOS Anti-Kompres: 720p • 30fps • ~2.2 Mbps (~4-5 MB) agar tidak dihancurkan WA iPhone jadi 2 MB',
-            whatsapp_hd10: 'WhatsApp HD Maks 10 MB: 1080p • 30fps • Otomatis ≤ 9.4 MB (pastikan klik ikon HD saat upload di WA)'
+            whatsapp_ios: 'WA HP (Android & iOS): 720p • 30fps • Otomatis ≤ 5 MB agar tidak dikompres buram di HP',
+            whatsapp_hd10: 'WA Web / Laptop: 1080p Full HD • 30fps • Otomatis ≤ 10 MB (optimal upload lewat WA Web/Desktop)'
         };
 
         const engineStatus = document.getElementById('engineStatus');
@@ -708,11 +708,11 @@
                         outputName
                     );
                 } else if (selectedWaMode === 'ios') {
-                    // Status WA iOS Anti-Kompres: 720p, 30fps, ~2.2 Mbps (tetap cap <= 9.4 MB jika video panjang)
-                    const targetBytes = 9.4 * 1024 * 1024;
-                    const audioKbps = 128;
+                    // WA HP (Android & iOS): 720p, 30fps, otomatis <= 4.8 MB (aman di bawah 5 MB agar anti-kompres di HP)
+                    const targetBytes = 4.8 * 1024 * 1024;
+                    const audioKbps = dur <= 30 ? 128 : 96;
                     const maxCapKbps = Math.floor((targetBytes * 8) / 1000 / dur - audioKbps);
-                    const videoKbps = Math.max(500, Math.min(2200, maxCapKbps));
+                    const videoKbps = Math.max(400, Math.min(2200, maxCapKbps));
                     const bufsizeKbps = Math.round(videoKbps * 1.4);
 
                     const filters = buildScaleFilter(true);
@@ -776,7 +776,7 @@
 
                 const baseName = selectedFile.name.replace(/\.[^/.]+$/, '');
                 const platformTag = selectedPlatform === 'whatsapp'
-                    ? (selectedWaMode === 'ios' ? 'wa_ios' : 'wa_hd10mb')
+                    ? (selectedWaMode === 'ios' ? 'wa_hp_5mb' : 'wa_web_10mb')
                     : selectedPlatform;
                 const downloadName = `${baseName}_${platformTag}_hd.mp4`;
 
