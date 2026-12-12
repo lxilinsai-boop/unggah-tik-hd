@@ -421,12 +421,12 @@
                     const seekSec = videoMeta.duration && videoMeta.duration > 1.5
                         ? Math.min(3, videoMeta.duration * 0.25).toFixed(1)
                         : '1.0';
-                    let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'thumbnail=20,scale=480:-2', thumbName]);
+                    let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'thumbnail=20,scale=720:-2:flags=lanczos', thumbName]);
                     if (code !== 0) {
-                        code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                        code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=lanczos', thumbName]);
                     }
                     if (code !== 0) {
-                        code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                        code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=720:-2:flags=lanczos', thumbName]);
                     }
                     captureLogs = false;
 
@@ -469,15 +469,22 @@
                         codecNote.textContent = '⏳ Membuat preview video agar bisa diputar di Chrome...';
                     }
 
-                    // Buat preview H.264 full durasi (ringan 360p ultrafast agar bisa diputar penuh di Chrome)
+                    // Buat preview H.264 HD 720p tajam (Lanczos + superfast + CRF 20 + BT.709) agar jernih seperti video aslinya
+                    const [pw, ph] = calcTarget(videoMeta.width, videoMeta.height, 720, false);
+                    const prevScale = (pw && ph)
+                        ? `scale=${pw}:${ph}:flags=lanczos`
+                        : 'scale=720:-2:flags=lanczos';
                     const prevCode = await ff.exec([
                         '-y', '-i', probeName,
-                        '-vf', 'scale=360:-2',
+                        '-vf', prevScale,
                         '-c:v', 'libx264',
-                        '-preset', 'ultrafast',
-                        '-crf', '30',
+                        '-preset', 'superfast',
+                        '-crf', '20',
                         '-pix_fmt', 'yuv420p',
-                        '-c:a', 'aac', '-b:a', '64k',
+                        '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709',
+                        '-color_trc', 'bt709',
+                        '-c:a', 'aac', '-b:a', '128k',
                         '-movflags', '+faststart',
                         prevMp4Name
                     ]);
