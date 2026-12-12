@@ -177,9 +177,9 @@
                 <input type="file" id="videoInput" accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi">
             </div>
             <div id="videoPreviewContainer">
-                <video id="videoPreview" controls playsinline style="max-height:380px; width:auto; max-width:100%; margin:0 auto; display:block;"></video>
+                <video id="videoPreview" controls playsinline style="width:100%; max-height:460px; object-fit:contain; display:block;"></video>
                 <div id="previewThumbWrap" style="display:none;">
-                    <img id="previewThumb" alt="Preview Video" style="width:auto; max-width:100%; max-height:380px; margin:0 auto; display:block; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
+                    <img id="previewThumb" alt="Preview Video" style="width:100%; max-height:460px; object-fit:contain; display:block; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
                 </div>
                 <div id="codecNote" style="display:none; font-size:0.74rem; color:#ffb800; margin-top:8px; line-height:1.4;"></div>
                 <div class="video-data">
@@ -469,11 +469,10 @@
                         codecNote.textContent = '⏳ Membuat preview video agar bisa diputar di Chrome...';
                     }
 
-                    // Buat preview H.264 super cepat (maks 6 detik pertama agar ringan & tidak lambat)
+                    // Buat preview H.264 full durasi (ringan 360p ultrafast agar bisa diputar penuh di Chrome)
                     const prevCode = await ff.exec([
                         '-y', '-i', probeName,
-                        '-t', '6',
-                        '-vf', 'scale=320:-2',
+                        '-vf', 'scale=360:-2',
                         '-c:v', 'libx264',
                         '-preset', 'ultrafast',
                         '-crf', '30',
