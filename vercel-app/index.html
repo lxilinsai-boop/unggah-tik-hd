@@ -177,11 +177,11 @@
                 <input type="file" id="videoInput" accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi">
             </div>
             <div id="videoPreviewContainer">
-                <video id="videoPreview" controls muted playsinline></video>
+                <video id="videoPreview" controls playsinline style="max-height:380px; width:auto; max-width:100%; margin:0 auto; display:block;"></video>
                 <div id="previewThumbWrap" style="display:none;">
-                    <img id="previewThumb" alt="Preview Video" style="width:100%; max-height:380px; object-fit:contain; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
-                    <div id="codecNote" style="font-size:0.74rem; color:#ffb800; margin-top:6px; line-height:1.4;"></div>
+                    <img id="previewThumb" alt="Preview Video" style="width:auto; max-width:100%; max-height:380px; margin:0 auto; display:block; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#000;">
                 </div>
+                <div id="codecNote" style="display:none; font-size:0.74rem; color:#ffb800; margin-top:8px; line-height:1.4;"></div>
                 <div class="video-data">
                     <div>Size: <span id="vSize">-</span></div>
                     <div>Durasi: <span id="vDur">-</span></div>
@@ -277,7 +277,10 @@
         let videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
         let previewUrl = null;
         let thumbUrl = null;
+        let playablePreviewUrl = null;
         let outputUrl = null;
+        let activeProbeTask = null;
+        let probeRunId = 0;
         let ffmpegLogBuffer = [];
         let captureLogs = false;
 
@@ -383,93 +386,141 @@
         loadFFmpeg().catch(() => {});
 
         async function probeAndThumbWithFFmpeg(file) {
-            try {
-                document.getElementById('vRes').textContent = 'Mendeteksi...';
-                previewThumbWrap.style.display = 'block';
-                previewThumb.style.display = 'none';
-                codecNote.textContent = '⏳ Video tidak bisa diputar langsung di Chrome, sedang membuat preview via FFmpeg...';
+            const runId = ++probeRunId;
+            const task = (async () => {
+                try {
+                    document.getElementById('vRes').textContent = 'Mendeteksi...';
+                    previewThumbWrap.style.display = 'block';
+                    previewThumb.style.display = 'none';
+                    codecNote.style.display = 'block';
+                    codecNote.style.color = '#ffb800';
+                    codecNote.textContent = '⏳ Video tidak bisa diputar langsung di Chrome, sedang menyiapkan preview...';
 
-                const ff = await loadFFmpeg();
-                const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
-                const probeName = `probe_in.${ext || 'mp4'}`;
-                const thumbName = 'probe_thumb.png';
+                    const ff = await loadFFmpeg();
+                    if (runId !== probeRunId) return;
 
-                const buf = new Uint8Array(await file.arrayBuffer());
-                await ff.writeFile(probeName, buf);
+                    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const probeName = `probe_in.${ext || 'mp4'}`;
+                    const thumbName = 'probe_thumb.png';
+                    const prevMp4Name = 'probe_preview.mp4';
 
-                ffmpegLogBuffer = [];
-                captureLogs = true;
-                // Seek ke ~25% durasi (maks 3 detik) agar tidak mengambil frame awal hitam (fade-in)
-                const seekSec = videoMeta.duration && videoMeta.duration > 1.5
-                    ? Math.min(3, videoMeta.duration * 0.25).toFixed(1)
-                    : '1.0';
-                let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'thumbnail=20,scale=480:-2', thumbName]);
-                if (code !== 0) {
-                    code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
-                }
-                if (code !== 0) {
-                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
-                }
-                captureLogs = false;
+                    const buf = new Uint8Array(await file.arrayBuffer());
+                    await ff.writeFile(probeName, buf);
 
-                const logs = ffmpegLogBuffer.join('\n');
-                const videoLine = logs.split('\n').find(l => l.includes('Video:'));
-                if (videoLine) {
-                    const codecMatch = videoLine.match(/Video:\s*([a-zA-Z0-9_]+)/);
-                    if (codecMatch) videoMeta.codec = codecMatch[1].toLowerCase();
-                    const resMatch = videoLine.match(/\b([1-9]\d{2,4})x([1-9]\d{2,4})\b/);
-                    if (resMatch) {
-                        videoMeta.width = parseInt(resMatch[1], 10);
-                        videoMeta.height = parseInt(resMatch[2], 10);
+                    ffmpegLogBuffer = [];
+                    captureLogs = true;
+                    const seekSec = videoMeta.duration && videoMeta.duration > 1.5
+                        ? Math.min(3, videoMeta.duration * 0.25).toFixed(1)
+                        : '1.0';
+                    let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'thumbnail=20,scale=480:-2', thumbName]);
+                    if (code !== 0) {
+                        code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                    }
+                    if (code !== 0) {
+                        code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                    }
+                    captureLogs = false;
+
+                    if (runId !== probeRunId) {
+                        try { await ff.deleteFile(probeName); } catch (_) {}
+                        try { await ff.deleteFile(thumbName); } catch (_) {}
+                        return;
+                    }
+
+                    const logs = ffmpegLogBuffer.join('\n');
+                    const videoLine = logs.split('\n').find(l => l.includes('Video:'));
+                    if (videoLine) {
+                        const codecMatch = videoLine.match(/Video:\s*([a-zA-Z0-9_]+)/);
+                        if (codecMatch) videoMeta.codec = codecMatch[1].toLowerCase();
+                        const resMatch = videoLine.match(/\b([1-9]\d{2,4})x([1-9]\d{2,4})\b/);
+                        if (resMatch) {
+                            videoMeta.width = parseInt(resMatch[1], 10);
+                            videoMeta.height = parseInt(resMatch[2], 10);
+                        }
+                    }
+                    if (!videoMeta.duration) {
+                        const durMatch = logs.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+                        if (durMatch) {
+                            videoMeta.duration = parseInt(durMatch[1], 10) * 3600 + parseInt(durMatch[2], 10) * 60 + parseFloat(durMatch[3]);
+                            document.getElementById('vDur').textContent = formatDuration(videoMeta.duration);
+                        }
+                    }
+
+                    document.getElementById('vRes').textContent = videoMeta.width && videoMeta.height
+                        ? `${videoMeta.width}x${videoMeta.height}`
+                        : '-';
+
+                    if (code === 0) {
+                        const thumbData = await ff.readFile(thumbName);
+                        if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+                        thumbUrl = URL.createObjectURL(new Blob([thumbData.buffer], { type: 'image/png' }));
+                        previewThumb.src = thumbUrl;
+                        previewThumb.style.display = 'block';
+                        videoPreview.style.display = 'none';
+                        codecNote.textContent = '⏳ Membuat preview video agar bisa diputar di Chrome...';
+                    }
+
+                    // Buat preview H.264 ringan agar bisa langsung di-play di Chrome
+                    const prevCode = await ff.exec([
+                        '-y', '-i', probeName,
+                        '-vf', 'scale=360:-2',
+                        '-c:v', 'libx264',
+                        '-preset', 'ultrafast',
+                        '-crf', '30',
+                        '-pix_fmt', 'yuv420p',
+                        '-c:a', 'aac', '-b:a', '64k',
+                        '-movflags', '+faststart',
+                        prevMp4Name
+                    ]);
+
+                    if (prevCode === 0 && runId === probeRunId) {
+                        const prevData = await ff.readFile(prevMp4Name);
+                        if (playablePreviewUrl) URL.revokeObjectURL(playablePreviewUrl);
+                        playablePreviewUrl = URL.createObjectURL(new Blob([prevData.buffer], { type: 'video/mp4' }));
+                        videoPreview.onloadedmetadata = null;
+                        videoPreview.onerror = null;
+                        videoPreview.src = playablePreviewUrl;
+                        videoPreview.style.display = 'block';
+                        previewThumbWrap.style.display = 'none';
+                        const codecLabel = (videoMeta.codec || 'HEVC').toUpperCase();
+                        codecNote.style.color = '#00ff66';
+                        codecNote.textContent = `✅ Preview siap diputar di Chrome (video asli ${videoMeta.width}x${videoMeta.height} ${codecLabel} tetap dipakai saat Process Video).`;
+                    } else if (runId === probeRunId) {
+                        const codecLabel = (videoMeta.codec || 'HEVC').toUpperCase();
+                        codecNote.textContent = `ℹ️ Codec ${codecLabel} — klik Process Video untuk konversi ke H.264 HD.`;
+                    }
+
+                    try { await ff.deleteFile(probeName); } catch (_) {}
+                    try { await ff.deleteFile(thumbName); } catch (_) {}
+                    try { await ff.deleteFile(prevMp4Name); } catch (_) {}
+                } catch (e) {
+                    captureLogs = false;
+                    if (runId === probeRunId) {
+                        codecNote.textContent = '⚠️ Gagal membuat preview: ' + (e && e.message ? e.message : e);
                     }
                 }
-                if (!videoMeta.duration) {
-                    const durMatch = logs.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
-                    if (durMatch) {
-                        videoMeta.duration = parseInt(durMatch[1], 10) * 3600 + parseInt(durMatch[2], 10) * 60 + parseFloat(durMatch[3]);
-                        document.getElementById('vDur').textContent = formatDuration(videoMeta.duration);
-                    }
-                }
-
-                document.getElementById('vRes').textContent = videoMeta.width && videoMeta.height
-                    ? `${videoMeta.width}x${videoMeta.height}`
-                    : '-';
-
-                if (code === 0) {
-                    const thumbData = await ff.readFile(thumbName);
-                    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
-                    thumbUrl = URL.createObjectURL(new Blob([thumbData.buffer], { type: 'image/png' }));
-                    previewThumb.src = thumbUrl;
-                    previewThumb.style.display = 'block';
-                    videoPreview.style.display = 'none';
-                    const codecLabel = (videoMeta.codec || 'HEVC/H.265').toUpperCase();
-                    codecNote.textContent = `ℹ️ Codec ${codecLabel} tidak didukung preview Chrome — klik Process Video untuk konversi ke H.264 HD agar tampil normal di semua perangkat.`;
-                } else {
-                    const codecLabel = (videoMeta.codec || 'unknown').toUpperCase();
-                    codecNote.textContent = `⚠️ Preview tidak bisa ditampilkan (codec: ${codecLabel}), tapi kamu tetap bisa klik Process Video untuk konversi ke H.264 HD.`;
-                }
-
-                try { await ff.deleteFile(probeName); } catch (_) {}
-                try { await ff.deleteFile(thumbName); } catch (_) {}
-            } catch (e) {
-                captureLogs = false;
-                codecNote.textContent = '⚠️ Gagal membuat preview: ' + (e && e.message ? e.message : e);
-            }
+            })();
+            activeProbeTask = task;
+            await task;
+            if (activeProbeTask === task) activeProbeTask = null;
         }
 
         videoInput.addEventListener('change', function(e) {
             const file = e.target.files[0];
             if (!file) return;
 
+            probeRunId++;
             selectedFile = file;
             videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
             resultSection.style.display = 'none';
             progressSection.style.display = 'none';
             previewThumbWrap.style.display = 'none';
+            codecNote.style.display = 'none';
             videoPreview.style.display = 'block';
 
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             if (thumbUrl) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; }
+            if (playablePreviewUrl) { URL.revokeObjectURL(playablePreviewUrl); playablePreviewUrl = null; }
             previewUrl = URL.createObjectURL(file);
 
             videoPreview.src = previewUrl;
@@ -517,6 +568,11 @@
             const outputName = 'output_hd.mp4';
 
             try {
+                // Tunggu jika proses preview HEVC masih berjalan agar tidak bentrok di FFmpeg.wasm
+                if (activeProbeTask) {
+                    progressText.textContent = 'Menunggu preview selesai...';
+                    await activeProbeTask;
+                }
                 const ff = await loadFFmpeg();
                 progressText.textContent = 'Membaca file video...';
                 progressBar.value = 10;
@@ -672,16 +728,19 @@
         });
 
         btnReset.addEventListener('click', function() {
+            probeRunId++;
             selectedFile = null;
             videoMeta = { width: 0, height: 0, duration: 0, codec: 'h264' };
             videoInput.value = '';
             videoPreview.src = '';
             videoPreview.style.display = 'block';
             previewThumbWrap.style.display = 'none';
+            codecNote.style.display = 'none';
             previewThumb.src = '';
             resultVideo.src = '';
             if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
             if (thumbUrl) { URL.revokeObjectURL(thumbUrl); thumbUrl = null; }
+            if (playablePreviewUrl) { URL.revokeObjectURL(playablePreviewUrl); playablePreviewUrl = null; }
             if (outputUrl) { URL.revokeObjectURL(outputUrl); outputUrl = null; }
             videoPreviewContainer.style.display = 'none';
             resultSection.style.display = 'none';
