@@ -403,30 +403,6 @@
                     progressText.textContent = `Optimasi ${selectedPlatform.toUpperCase()} HD... (${pct}%)`;
                 });
 
-                const useMultiThread = typeof SharedArrayBuffer !== 'undefined' && window.crossOriginIsolated;
-
-                if (useMultiThread) {
-                    const mtBases = [
-                        'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.6/dist/umd',
-                        'https://unpkg.com/@ffmpeg/core-mt@0.12.6/dist/umd'
-                    ];
-                    for (const base of mtBases) {
-                        try {
-                            const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
-                            const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
-                            const workerURL = await toBlobURL(`${base}/ffmpeg-core.worker.js`, 'text/javascript');
-                            await instance.load({ coreURL, wasmURL, workerURL });
-                            ffmpeg = instance;
-                            ffmpegLoaded = true;
-                            ffmpegIsMultiThread = true;
-                            engineStatus.className = 'engine-status ready';
-                            engineStatus.innerHTML = '<span>⚡ Multi-Core Turbo Engine Ready</span>';
-                            if (selectedFile) btnProcess.disabled = false;
-                            return ffmpeg;
-                        } catch (_) {}
-                    }
-                }
-
                 const cdnBases = [
                     'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd',
                     'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd'
@@ -440,6 +416,7 @@
                         await instance.load({ coreURL, wasmURL });
                         ffmpeg = instance;
                         ffmpegLoaded = true;
+                        ffmpegIsMultiThread = false;
                         engineStatus.className = 'engine-status ready';
                         engineStatus.innerHTML = '<span>✅ Engine Ready</span>';
                         if (selectedFile) btnProcess.disabled = false;
