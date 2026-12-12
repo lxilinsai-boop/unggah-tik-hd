@@ -53,6 +53,11 @@
         .platform-btn.active[data-platform="tiktok"] { border-color: var(--cyan); background: rgba(0,240,255,0.12); box-shadow: 0 0 16px rgba(0,240,255,0.25); }
         .platform-btn.active[data-platform="instagram"] { border-color: var(--pink); background: rgba(255,42,133,0.14); box-shadow: 0 0 16px rgba(255,42,133,0.25); }
         .platform-btn.active[data-platform="whatsapp"] { border-color: var(--wa); background: rgba(37,211,102,0.14); box-shadow: 0 0 16px rgba(37,211,102,0.25); }
+        .wa-sub-grid { display: none; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+        .wa-sub-grid.show { display: grid; }
+        .wa-sub-btn { background: rgba(255,255,255,0.04); border: 1.5px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 9px 8px; color: var(--text); cursor: pointer; font-weight: 700; font-size: 0.76rem; display: flex; flex-direction: column; align-items: center; gap: 2px; transition: 0.2s; }
+        .wa-sub-btn small { font-size: 0.64rem; color: var(--muted); font-weight: 500; }
+        .wa-sub-btn.active { border-color: var(--wa); background: rgba(37,211,102,0.16); box-shadow: 0 0 12px rgba(37,211,102,0.22); }
         .preset-info { margin-top: 10px; font-size: 0.75rem; color: var(--cyan); background: rgba(0,0,0,0.35); padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); text-align: center; }
 
         /* Upload Card */
@@ -159,7 +164,17 @@
                 </button>
                 <button type="button" class="platform-btn" data-platform="whatsapp">
                     <span>💬 WhatsApp</span>
-                    <small>Maks 10 MB HD</small>
+                    <small>iOS / Maks 10 MB</small>
+                </button>
+            </div>
+            <div class="wa-sub-grid" id="waSubGrid">
+                <button type="button" class="wa-sub-btn active" data-wa-mode="ios">
+                    <span>📱 Status WA iOS</span>
+                    <small>720p • ~2.2 Mbps (Anti-Blur)</small>
+                </button>
+                <button type="button" class="wa-sub-btn" data-wa-mode="hd10">
+                    <span>💎 WA HD Maks 10 MB</span>
+                    <small>1080p • Klik tombol HD di WA</small>
                 </button>
             </div>
             <div class="preset-info" id="presetInfo">
@@ -246,13 +261,15 @@
     <script>
     document.addEventListener('DOMContentLoaded', function() {
         const PRESET_DESC = {
-            tiktok: 'TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-15 Mbps • AAC 256k',
+            tiktok: 'TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-16 Mbps • AAC 256k',
             instagram: 'Instagram Reels/Story HD: 1080p • 30fps Stabil • BT.709 • 8-10 Mbps • Anti-Blur IG',
-            whatsapp: 'WhatsApp Status/HD: Maks 10 MB otomatis • 720p/1080p • 30fps • BT.709 • Lolos Kompresi WA'
+            whatsapp_ios: 'Status WA iOS Anti-Kompres: 720p • 30fps • ~2.2 Mbps (~4-5 MB) agar tidak dihancurkan WA iPhone jadi 2 MB',
+            whatsapp_hd10: 'WhatsApp HD Maks 10 MB: 1080p • 30fps • Otomatis ≤ 9.4 MB (pastikan klik ikon HD saat upload di WA)'
         };
 
         const engineStatus = document.getElementById('engineStatus');
         const presetInfo = document.getElementById('presetInfo');
+        const waSubGrid = document.getElementById('waSubGrid');
         const videoInput = document.getElementById('videoInput');
         const videoPreview = document.getElementById('videoPreview');
         const previewThumbWrap = document.getElementById('previewThumbWrap');
@@ -270,6 +287,7 @@
         const btnReset = document.getElementById('btnReset');
 
         let selectedPlatform = 'tiktok';
+        let selectedWaMode = 'ios'; // 'ios' (720p ~2.2 Mbps) | 'hd10' (1080p max 10 MB)
         let ffmpeg = null;
         let ffmpegLoaded = false;
         let ffmpegLoading = null;
@@ -284,12 +302,33 @@
         let ffmpegLogBuffer = [];
         let captureLogs = false;
 
+        function updatePresetInfo() {
+            if (selectedPlatform === 'whatsapp') {
+                waSubGrid.classList.add('show');
+                presetInfo.textContent = selectedWaMode === 'ios'
+                    ? PRESET_DESC.whatsapp_ios
+                    : PRESET_DESC.whatsapp_hd10;
+            } else {
+                waSubGrid.classList.remove('show');
+                presetInfo.textContent = PRESET_DESC[selectedPlatform];
+            }
+        }
+
         document.querySelectorAll('.platform-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 document.querySelectorAll('.platform-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 selectedPlatform = btn.dataset.platform;
-                presetInfo.textContent = PRESET_DESC[selectedPlatform];
+                updatePresetInfo();
+            });
+        });
+
+        document.querySelectorAll('.wa-sub-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.wa-sub-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedWaMode = btn.dataset.waMode;
+                updatePresetInfo();
             });
         });
 
@@ -598,10 +637,10 @@
 
                 const hdMode = document.getElementById('hdModeToggle').checked;
 
-                // Pertahankan Full HD 1080p di semua platform saat Mode HD aktif (hanya turun ke 720p untuk WA > 45 detik agar tetap < 10 MB & tajam)
+                // Target resolusi per platform
                 const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
                 const targetShort = selectedPlatform === 'whatsapp'
-                    ? (hdMode && dur <= 45 ? 1080 : 720)
+                    ? (selectedWaMode === 'ios' ? 720 : (hdMode && dur <= 45 ? 1080 : 720))
                     : 1080;
                 const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, hdMode);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
@@ -668,8 +707,34 @@
                         '-movflags', '+faststart',
                         outputName
                     );
+                } else if (selectedWaMode === 'ios') {
+                    // Status WA iOS Anti-Kompres: 720p, 30fps, ~2.2 Mbps (tetap cap <= 9.4 MB jika video panjang)
+                    const targetBytes = 9.4 * 1024 * 1024;
+                    const audioKbps = 128;
+                    const maxCapKbps = Math.floor((targetBytes * 8) / 1000 / dur - audioKbps);
+                    const videoKbps = Math.max(500, Math.min(2200, maxCapKbps));
+                    const bufsizeKbps = Math.round(videoKbps * 1.4);
+
+                    const filters = buildScaleFilter(true);
+                    if (filters.length) args.push('-vf', filters.join(','));
+                    args.push(
+                        '-c:v', 'libx264',
+                        '-preset', 'superfast',
+                        '-crf', '20',
+                        '-maxrate', `${videoKbps}k`,
+                        '-bufsize', `${bufsizeKbps}k`,
+                        '-profile:v', 'high',
+                        '-level', '4.0',
+                        '-pix_fmt', 'yuv420p',
+                        '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709',
+                        '-color_trc', 'bt709',
+                        '-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '44100', '-ac', '2',
+                        '-movflags', '+faststart',
+                        outputName
+                    );
                 } else {
-                    // WhatsApp Status / HD Video — Full HD 1080p (<=45s), CRF 18 + VBV cap otomatis <= 9.4 MB
+                    // WhatsApp HD Maks 10 MB — Full HD 1080p (<=45s), CRF 18 + VBV cap otomatis <= 9.4 MB
                     const targetBytes = 9.4 * 1024 * 1024;
                     const audioKbps = dur <= 30 ? 128 : 96;
                     const totalKbps = (targetBytes * 8) / 1000 / dur;
@@ -710,7 +775,10 @@
                 outputUrl = URL.createObjectURL(blob);
 
                 const baseName = selectedFile.name.replace(/\.[^/.]+$/, '');
-                const downloadName = `${baseName}_${selectedPlatform}_hd.mp4`;
+                const platformTag = selectedPlatform === 'whatsapp'
+                    ? (selectedWaMode === 'ios' ? 'wa_ios' : 'wa_hd10mb')
+                    : selectedPlatform;
+                const downloadName = `${baseName}_${platformTag}_hd.mp4`;
 
                 progressBar.value = 100;
                 resultTitle.textContent = `✅ Video Siap Upload ${selectedPlatform.toUpperCase()} HD!`;
