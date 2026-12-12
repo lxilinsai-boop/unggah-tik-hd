@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Unggah Tik HD — Video Anti Blur</title>
+    <title>Unggah Tik HD — Video Anti Blur (TikTok, IG, WA)</title>
     <script src="/ffmpeg/ffmpeg.js"></script>
     <style>
         :root {
@@ -11,8 +11,10 @@
             --purple: #b026ff;
             --green: #00ff66;
             --red: #ff0050;
+            --pink: #ff2a85;
+            --wa: #25d366;
             --amber: #ffb800;
-            --glass: rgba(15, 20, 35, 0.6);
+            --glass: rgba(15, 20, 35, 0.65);
             --text: #ffffff;
             --muted: #8b9bb4;
         }
@@ -23,24 +25,35 @@
         body::after { background: var(--cyan); bottom: 10%; right: -100px; animation-delay: -5s; }
         @keyframes floatOrb { 0% { transform: translateY(0) scale(1); } 100% { transform: translateY(50px) scale(1.2); } }
 
-        .container { width: 100%; max-width: 450px; margin-top: 10px; display: flex; flex-direction: column; gap: 18px; z-index: 1; }
+        .container { width: 100%; max-width: 460px; margin-top: 10px; display: flex; flex-direction: column; gap: 16px; z-index: 1; }
 
         /* Header */
-        .header { text-align: center; margin-bottom: 5px; }
+        .header { text-align: center; margin-bottom: 4px; }
         .logo-img { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; border: 3px solid var(--cyan); box-shadow: 0 0 20px rgba(0,240,255,0.4); margin-bottom: 8px; }
-        .yz-logo { font-size: 2.4rem; font-weight: 900; font-style: italic; background: linear-gradient(135deg, var(--cyan), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(176,38,255,0.7)); letter-spacing: 2px; }
-        .yz-creator { font-size: 0.9rem; color: var(--cyan); font-weight: 600; letter-spacing: 1px; text-shadow: 0 0 8px rgba(0,240,255,0.5); }
+        .yz-logo { font-size: 2.3rem; font-weight: 900; font-style: italic; background: linear-gradient(135deg, var(--cyan), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 12px rgba(176,38,255,0.7)); letter-spacing: 2px; }
+        .yz-creator { font-size: 0.88rem; color: var(--cyan); font-weight: 600; letter-spacing: 1px; text-shadow: 0 0 8px rgba(0,240,255,0.5); }
 
         /* Social */
-        .social-box { display: flex; gap: 10px; margin-top: 5px; }
+        .social-box { display: flex; gap: 10px; }
         .social-btn { flex: 1; padding: 10px; border-radius: 12px; text-decoration: none; color: #fff; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; justify-content: center; gap: 8px; transition: 0.3s; border: none; cursor: pointer; }
         .btn-tiktok { background: linear-gradient(45deg, #000, #252525); border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 0 10px rgba(255,0,80,0.3); }
         .btn-telegram { background: linear-gradient(45deg, #0088cc, #00aaff); box-shadow: 0 0 10px rgba(0,136,204,0.4); }
 
         /* Engine Status */
-        .engine-status { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 0.9rem; color: var(--amber); text-shadow: 0 0 10px rgba(255,184,0,0.4); font-weight: 600; }
+        .engine-status { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 0.88rem; color: var(--amber); text-shadow: 0 0 10px rgba(255,184,0,0.4); font-weight: 600; }
         .engine-status.ready { color: var(--green); text-shadow: 0 0 10px rgba(0,255,102,0.4); }
         .engine-status.error { color: var(--red); text-shadow: 0 0 10px rgba(255,0,80,0.4); }
+
+        /* Platform Selector */
+        .platform-card { background: var(--glass); backdrop-filter: blur(16px); border-radius: 16px; padding: 16px; border: 1px solid rgba(0,240,255,0.25); }
+        .platform-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; font-weight: 700; }
+        .platform-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .platform-btn { background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px 6px; color: var(--text); cursor: pointer; font-weight: 700; font-size: 0.82rem; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: 0.25s; }
+        .platform-btn small { font-size: 0.65rem; color: var(--muted); font-weight: 500; }
+        .platform-btn.active[data-platform="tiktok"] { border-color: var(--cyan); background: rgba(0,240,255,0.12); box-shadow: 0 0 16px rgba(0,240,255,0.25); }
+        .platform-btn.active[data-platform="instagram"] { border-color: var(--pink); background: rgba(255,42,133,0.14); box-shadow: 0 0 16px rgba(255,42,133,0.25); }
+        .platform-btn.active[data-platform="whatsapp"] { border-color: var(--wa); background: rgba(37,211,102,0.14); box-shadow: 0 0 16px rgba(37,211,102,0.25); }
+        .preset-info { margin-top: 10px; font-size: 0.75rem; color: var(--cyan); background: rgba(0,0,0,0.35); padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); text-align: center; }
 
         /* Upload Card */
         .upload-card { background: var(--glass); backdrop-filter: blur(16px); border-radius: 16px; padding: 20px; text-align: center; border: 1px solid rgba(0,240,255,0.2); box-shadow: inset 0 0 20px rgba(0,240,255,0.05); }
@@ -55,8 +68,8 @@
         @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 
         /* Toggle Card */
-        .toggle-card { background: var(--glass); padding: 18px 20px; border-radius: 16px; display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(0,240,255,0.3); box-shadow: inset 0 0 20px rgba(0,240,255,0.08); }
-        .toggle-title { font-size: 0.95rem; font-weight: 600; }
+        .toggle-card { background: var(--glass); padding: 16px 20px; border-radius: 16px; display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(0,240,255,0.3); box-shadow: inset 0 0 20px rgba(0,240,255,0.08); }
+        .toggle-title { font-size: 0.92rem; font-weight: 600; }
 
         .switch { position: relative; display: inline-block; width: 54px; height: 30px; }
         .switch input { opacity: 0; width: 0; height: 0; }
@@ -66,7 +79,7 @@
         input:checked + .slider:before { transform: translateX(24px); box-shadow: 0 0 10px var(--cyan); }
 
         /* Process Button */
-        .process-btn { background: linear-gradient(90deg, var(--green), #00cc55); color: #000; font-size: 1.1rem; font-weight: 700; border: none; padding: 18px; border-radius: 16px; cursor: pointer; box-shadow: 0 0 25px rgba(0,255,102,0.3); transition: 0.3s; width: 100%; }
+        .process-btn { background: linear-gradient(90deg, var(--green), #00cc55); color: #000; font-size: 1.08rem; font-weight: 700; border: none; padding: 17px; border-radius: 16px; cursor: pointer; box-shadow: 0 0 25px rgba(0,255,102,0.3); transition: 0.3s; width: 100%; }
         .process-btn:hover { transform: scale(1.02); box-shadow: 0 0 35px rgba(0,255,102,0.5); }
         .process-btn:disabled { background: rgba(255,255,255,0.1); color: #666; box-shadow: none; cursor: not-allowed; transform: none; border: 1px solid rgba(255,255,255,0.1); }
 
@@ -79,11 +92,11 @@
 
         /* Result */
         .result-card { display: none; background: var(--glass); backdrop-filter: blur(16px); border-radius: 16px; padding: 20px; border: 1px solid rgba(0,255,102,0.3); box-shadow: inset 0 0 20px rgba(0,255,102,0.05); }
-        .result-title { color: var(--green); font-weight: 700; font-size: 1.1rem; text-align: center; margin-bottom: 15px; text-shadow: 0 0 10px rgba(0,255,102,0.4); }
+        .result-title { color: var(--green); font-weight: 700; font-size: 1.05rem; text-align: center; margin-bottom: 15px; text-shadow: 0 0 10px rgba(0,255,102,0.4); }
         .result-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 15px; }
         .result-item { text-align: center; background: rgba(0,0,0,0.3); padding: 12px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); }
         .result-item .label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
-        .result-item .value { font-size: 1rem; font-weight: 700; margin-top: 4px; }
+        .result-item .value { font-size: 0.98rem; font-weight: 700; margin-top: 4px; }
         .result-item .value.red { color: var(--red); }
         .result-item .value.green { color: var(--green); }
         .result-item .value.cyan { color: var(--cyan); }
@@ -93,11 +106,10 @@
         .reset-btn { background: transparent; color: var(--muted); font-size: 0.85rem; border: 1px solid rgba(255,255,255,0.1); padding: 10px; border-radius: 10px; cursor: pointer; width: 100%; margin-top: 10px; transition: 0.3s; }
         .reset-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 
-        /* Video preview in result */
         .result-video { width: 100%; border-radius: 10px; border: 1px solid rgba(0,255,102,0.2); margin-bottom: 15px; background: #000; }
 
         /* Footer */
-        .footer { text-align: center; font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
+        .footer { text-align: center; font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
         .footer strong { color: var(--cyan); }
 
         @media (max-width: 480px) {
@@ -113,7 +125,7 @@
         <div class="header">
             <img src="/images/logo.jpg" alt="Logo" class="logo-img">
             <div class="yz-logo">Unggah Tik HD</div>
-            <div class="yz-creator">BY M Saeful</div>
+            <div class="yz-creator">BY M Saeful • TikTok • IG • WA</div>
         </div>
 
         <!-- Social -->
@@ -131,6 +143,28 @@
         <!-- Engine Status -->
         <div class="engine-status" id="engineStatus">
             <span>⏳ Memuat FFmpeg Engine...</span>
+        </div>
+
+        <!-- Platform Preset Selector -->
+        <div class="platform-card">
+            <div class="platform-label">Pilih Target Sosmed</div>
+            <div class="platform-grid">
+                <button type="button" class="platform-btn active" data-platform="tiktok">
+                    <span>🎵 TikTok</span>
+                    <small>1080p • 15 Mbps</small>
+                </button>
+                <button type="button" class="platform-btn" data-platform="instagram">
+                    <span>📸 Instagram</span>
+                    <small>1080p • 30fps</small>
+                </button>
+                <button type="button" class="platform-btn" data-platform="whatsapp">
+                    <span>💬 WhatsApp</span>
+                    <small>Anti-Buram WA</small>
+                </button>
+            </div>
+            <div class="preset-info" id="presetInfo">
+                TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-15 Mbps • AAC 256k
+            </div>
         </div>
 
         <!-- Upload -->
@@ -164,7 +198,7 @@
 
         <!-- Toggle: Upscale 1080p -->
         <div class="toggle-card">
-            <span class="toggle-title">📐 Upscale 1080p</span>
+            <span class="toggle-title">📐 Upscale 1080p (Lanczos + Sharp)</span>
             <label class="switch">
                 <input type="checkbox" id="upscaleToggle" checked>
                 <span class="slider"></span>
@@ -182,7 +216,7 @@
 
         <!-- Result -->
         <div class="result-card" id="resultSection">
-            <div class="result-title">✅ Video Berhasil Dioptimasi!</div>
+            <div class="result-title" id="resultTitle">✅ Video Berhasil Dioptimasi!</div>
             <video class="result-video" id="resultVideo" controls playsinline></video>
             <div class="result-grid">
                 <div class="result-item">
@@ -200,20 +234,27 @@
             </div>
             <a href="#" class="download-btn" id="btnDownload" download>
                 <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                Download Video
+                Download Video HD
             </a>
             <button class="reset-btn" id="btnReset" type="button">Upload Video Baru</button>
         </div>
 
         <!-- Footer -->
         <div class="footer">
-            <strong>Unggah Tik HD</strong> &copy; 2026 — Video HD anti blur saat upload TikTok
+            <strong>Unggah Tik HD</strong> &copy; 2026 — Optimal untuk TikTok, Instagram Reels/Story & WhatsApp
         </div>
     </div>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
+        const PRESET_DESC = {
+            tiktok: 'TikTok HD: 1080p • H.264 High@4.1 • BT.709 • 12-15 Mbps • AAC 256k',
+            instagram: 'Instagram Reels/Story HD: 1080p • 30fps Stabil • BT.709 • 8-10 Mbps • Anti-Blur IG',
+            whatsapp: 'WhatsApp Status/HD: 720p/1080p • 30fps • 3.5-4.5 Mbps • Lolos Kompresi Agresif WA'
+        };
+
         const engineStatus = document.getElementById('engineStatus');
+        const presetInfo = document.getElementById('presetInfo');
         const videoInput = document.getElementById('videoInput');
         const videoPreview = document.getElementById('videoPreview');
         const videoPreviewContainer = document.getElementById('videoPreviewContainer');
@@ -222,10 +263,12 @@
         const progressBar = document.getElementById('progressBar');
         const progressText = document.getElementById('progressText');
         const resultSection = document.getElementById('resultSection');
+        const resultTitle = document.getElementById('resultTitle');
         const resultVideo = document.getElementById('resultVideo');
         const btnDownload = document.getElementById('btnDownload');
         const btnReset = document.getElementById('btnReset');
 
+        let selectedPlatform = 'tiktok';
         let ffmpeg = null;
         let ffmpegLoaded = false;
         let ffmpegLoading = null;
@@ -233,6 +276,15 @@
         let videoMeta = { width: 0, height: 0, duration: 0 };
         let previewUrl = null;
         let outputUrl = null;
+
+        document.querySelectorAll('.platform-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.platform-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedPlatform = btn.dataset.platform;
+                presetInfo.textContent = PRESET_DESC[selectedPlatform];
+            });
+        });
 
         function formatBytes(bytes) {
             if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -246,19 +298,20 @@
             return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         }
 
-        function calcTarget(w, h, upscale) {
-            if (!upscale || !w || !h) return [w, h];
+        function calcTarget(w, h, targetShort, upscale) {
+            if (!w || !h) return [0, 0];
+            if (!upscale) return [w - (w % 2), h - (h % 2)];
             const isPortrait = h > w;
             if (isPortrait) {
-                if (w >= 1080) return [w, h];
-                const tw = 1080;
-                let th = Math.round((h * 1080) / w);
+                if (w >= targetShort) return [w - (w % 2), h - (h % 2)];
+                const tw = targetShort;
+                let th = Math.round((h * targetShort) / w);
                 th -= th % 2;
                 return [tw, th];
             } else {
-                if (h >= 1080) return [w, h];
-                const th = 1080;
-                let tw = Math.round((w * 1080) / h);
+                if (h >= targetShort) return [w - (w % 2), h - (h % 2)];
+                const th = targetShort;
+                let tw = Math.round((w * targetShort) / h);
                 tw -= tw % 2;
                 return [tw, th];
             }
@@ -285,13 +338,7 @@
                 instance.on('progress', ({ progress }) => {
                     const pct = Math.max(0, Math.min(99, Math.round(progress * 100)));
                     progressBar.value = pct;
-                    if (pct < 30) {
-                        progressText.textContent = `Menganalisis & memproses video... (${pct}%)`;
-                    } else if (pct < 75) {
-                        progressText.textContent = `Encoding H.264 High... (${pct}%)`;
-                    } else {
-                        progressText.textContent = `Optimasi untuk TikTok... (${pct}%)`;
-                    }
+                    progressText.textContent = `Optimasi ${selectedPlatform.toUpperCase()} HD... (${pct}%)`;
                 });
 
                 const cdnBases = [
@@ -325,10 +372,8 @@
             return ffmpegLoading;
         }
 
-        // Preload FFmpeg in background
         loadFFmpeg().catch(() => {});
 
-        // File select
         videoInput.addEventListener('change', function(e) {
             const file = e.target.files[0];
             if (!file) return;
@@ -370,7 +415,6 @@
             };
         });
 
-        // Process video with FFmpeg.wasm
         btnProcess.addEventListener('click', async function() {
             if (!selectedFile) return;
 
@@ -387,7 +431,6 @@
 
             try {
                 const ff = await loadFFmpeg();
-
                 progressText.textContent = 'Membaca file video...';
                 progressBar.value = 10;
 
@@ -397,60 +440,88 @@
                 const noCompress = document.getElementById('noCompressToggle').checked;
                 const upscale = document.getElementById('upscaleToggle').checked;
 
-                const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, upscale);
+                const targetShort = selectedPlatform === 'whatsapp' ? (upscale ? 1080 : 720) : 1080;
+                const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, upscale);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
 
-                let args;
-                if (noCompress && !needsResize) {
-                    // MODE 1: NO COMPRESS + NO UPSCALE (Stream copy murni + metadata patch)
-                    progressText.textContent = 'Fast Stream Copy (Kualitas Asli)...';
-                    args = [
-                        '-y', '-i', inputName,
-                        '-c', 'copy',
-                        '-movflags', '+faststart',
-                        '-metadata:s:v:0', 'handler_name=Lavc60.3.100 libx264',
-                        '-metadata:s:a:0', 'handler_name=Lavc60.3.100 aac',
-                        '-metadata', 'comment=',
-                        '-metadata', 'encoder=',
-                        outputName
-                    ];
-                } else if (noCompress && needsResize) {
-                    // MODE 2: NO COMPRESS + UPSCALE 1080p
-                    progressText.textContent = `Upscale ke ${tw}x${th} HD...`;
-                    const vf = `scale=${tw}:${th}:flags=lanczos,unsharp=5:5:1.0:5:5:0.3`;
-                    args = [
-                        '-y', '-i', inputName,
-                        '-vf', vf,
+                let args = ['-y', '-i', inputName];
+
+                if (selectedPlatform === 'tiktok') {
+                    if (noCompress && !needsResize) {
+                        args.push(
+                            '-c', 'copy',
+                            '-movflags', '+faststart',
+                            '-metadata:s:v:0', 'handler_name=Lavc60.3.100 libx264',
+                            '-metadata:s:a:0', 'handler_name=Lavc60.3.100 aac',
+                            '-metadata', 'comment=',
+                            '-metadata', 'encoder=',
+                            outputName
+                        );
+                    } else {
+                        const filters = [];
+                        if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
+                        if (noCompress) filters.push('unsharp=5:5:0.8:5:5:0.3');
+                        if (filters.length) args.push('-vf', filters.join(','));
+                        args.push(
+                            '-c:v', 'libx264',
+                            '-preset', noCompress ? 'ultrafast' : 'fast',
+                            '-crf', noCompress ? '18' : '21',
+                            '-b:v', noCompress ? '12000k' : '8000k',
+                            '-maxrate', noCompress ? '15000k' : '10000k',
+                            '-bufsize', noCompress ? '15000k' : '10000k',
+                            '-profile:v', 'high',
+                            '-level', '4.1',
+                            '-pix_fmt', 'yuv420p',
+                            '-colorspace', 'bt709',
+                            '-color_primaries', 'bt709',
+                            '-color_trc', 'bt709',
+                            '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2',
+                            '-movflags', '+faststart',
+                            outputName
+                        );
+                    }
+                } else if (selectedPlatform === 'instagram') {
+                    const filters = [];
+                    if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
+                    filters.push('fps=30', 'unsharp=5:5:0.6:5:5:0.2');
+                    args.push(
+                        '-vf', filters.join(','),
                         '-c:v', 'libx264',
                         '-preset', 'ultrafast',
-                        '-crf', '18',
-                        '-b:v', '10000k',
-                        '-maxrate', '12000k',
+                        '-crf', '19',
+                        '-b:v', '8000k',
+                        '-maxrate', '10000k',
                         '-bufsize', '10000k',
                         '-profile:v', 'high',
-                        '-level', '4.1',
-                        '-c:a', 'aac', '-b:a', '256k',
+                        '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
+                        '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709',
+                        '-color_trc', 'bt709',
+                        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
                         '-movflags', '+faststart',
-                        '-metadata:s:v:0', 'handler_name=Lavc60.3.100 libx264',
-                        '-metadata:s:a:0', 'handler_name=Lavc60.3.100 aac',
                         outputName
-                    ];
+                    );
                 } else {
-                    // MODE 3: STANDARD RE-ENCODE
-                    progressText.textContent = 'Encoding H.264 High...';
-                    args = ['-y', '-i', inputName];
-                    if (needsResize) {
-                        args.push('-vf', `scale=${tw}:${th}:flags=lanczos`);
-                    }
+                    // WhatsApp Status / HD Video (lolos kompresi agresif WA)
+                    const filters = [];
+                    if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
+                    filters.push('fps=30', 'unsharp=5:5:0.5:5:5:0.2');
                     args.push(
+                        '-vf', filters.join(','),
                         '-c:v', 'libx264',
-                        '-preset', 'fast',
-                        '-crf', '23',
+                        '-preset', 'ultrafast',
+                        '-crf', '21',
+                        '-b:v', '3500k',
+                        '-maxrate', '4500k',
+                        '-bufsize', '6000k',
                         '-profile:v', 'high',
-                        '-level', '4.1',
-                        '-c:a', 'aac', '-b:a', '256k',
+                        '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
+                        '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709',
+                        '-color_trc', 'bt709',
+                        '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName
                     );
@@ -462,8 +533,6 @@
                 }
 
                 const outData = await ff.readFile(outputName);
-
-                // Bersihkan MEMFS
                 try { await ff.deleteFile(inputName); } catch (_) {}
                 try { await ff.deleteFile(outputName); } catch (_) {}
 
@@ -472,12 +541,10 @@
                 outputUrl = URL.createObjectURL(blob);
 
                 const baseName = selectedFile.name.replace(/\.[^/.]+$/, '');
-                const downloadName = `${baseName}_tiktok_hd.mp4`;
+                const downloadName = `${baseName}_${selectedPlatform}_hd.mp4`;
 
                 progressBar.value = 100;
-                progressText.textContent = '✅ Selesai!';
-
-                // Tampilkan hasil & preview
+                resultTitle.textContent = `✅ Video Siap Upload ${selectedPlatform.toUpperCase()} HD!`;
                 resultVideo.src = outputUrl;
                 document.getElementById('rOrig').textContent = formatBytes(selectedFile.size);
                 document.getElementById('rOpt').textContent = formatBytes(blob.size);
@@ -491,7 +558,6 @@
                 btnProcess.disabled = false;
                 btnProcess.textContent = 'Process Video';
 
-                // Auto-download
                 const a = document.createElement('a');
                 a.href = outputUrl;
                 a.download = downloadName;
@@ -507,7 +573,6 @@
             }
         });
 
-        // Reset
         btnReset.addEventListener('click', function() {
             selectedFile = null;
             videoMeta = { width: 0, height: 0, duration: 0 };
