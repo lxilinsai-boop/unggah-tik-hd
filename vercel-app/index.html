@@ -592,22 +592,21 @@
 
                 const hdMode = document.getElementById('hdModeToggle').checked;
 
-                // TikTok & IG optimal di 1080p; WhatsApp optimal di 720p (atau 1080p jika video pendek <= 15 detik & Mode HD aktif)
+                // Pertahankan Full HD 1080p di semua platform saat Mode HD aktif (hanya turun ke 720p untuk WA > 45 detik agar tetap < 10 MB & tajam)
                 const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
                 const targetShort = selectedPlatform === 'whatsapp'
-                    ? (hdMode && dur <= 15 ? 1080 : 720)
+                    ? (hdMode && dur <= 45 ? 1080 : 720)
                     : 1080;
                 const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, hdMode);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
 
                 let args = ['-y', '-i', inputName];
 
-                // Fast HD pipeline: tanpa filter berat (hqdn3d/unsharp/eq) supaya 5-10x lebih cepat
-                // tapi kualitas & warna tetap tajam identik dengan video aslinya
+                // Lanczos mempertahankan ketajaman asli (jauh lebih tajam dari bicubic saat 1440p -> 1080p)
                 const buildScaleFilter = (forceFps30) => {
                     const f = [];
                     if (needsResize) {
-                        f.push(`scale=${tw}:${th}:flags=bicubic`);
+                        f.push(`scale=${tw}:${th}:flags=lanczos`);
                     } else if (videoMeta.width > 0 && videoMeta.height > 0 && ((videoMeta.width % 2 !== 0) || (videoMeta.height % 2 !== 0))) {
                         f.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
                     }
@@ -615,8 +614,9 @@
                     return f;
                 };
 
+                // Preset superfast: tetap cepat di browser TAPI tetap mengaktifkan CABAC, B-frames, deblocking & AQ
+                // sehingga kualitas visual hampir identik 1:1 dengan video aslinya!
                 if (selectedPlatform === 'tiktok') {
-                    // Jika sudah H.264 & resolusi sudah pas <= 1080p, langsung stream copy (instan 1-2 detik, 100% kualitas asli!)
                     if (hdMode && !needsResize && videoMeta.codec === 'h264') {
                         args.push(
                             '-c', 'copy',
@@ -628,10 +628,10 @@
                         if (filters.length) args.push('-vf', filters.join(','));
                         args.push(
                             '-c:v', 'libx264',
-                            '-preset', 'ultrafast',
-                            '-crf', hdMode ? '17' : '21',
-                            '-maxrate', hdMode ? '15000k' : '8000k',
-                            '-bufsize', hdMode ? '15000k' : '8000k',
+                            '-preset', 'superfast',
+                            '-crf', hdMode ? '16' : '20',
+                            '-maxrate', hdMode ? '16000k' : '8000k',
+                            '-bufsize', hdMode ? '16000k' : '8000k',
                             '-profile:v', 'high',
                             '-level', '4.1',
                             '-pix_fmt', 'yuv420p',
@@ -648,8 +648,8 @@
                     if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
                         '-c:v', 'libx264',
-                        '-preset', 'ultrafast',
-                        '-crf', hdMode ? '18' : '22',
+                        '-preset', 'superfast',
+                        '-crf', hdMode ? '17' : '21',
                         '-maxrate', '10000k',
                         '-bufsize', '10000k',
                         '-profile:v', 'high',
@@ -663,21 +663,20 @@
                         outputName
                     );
                 } else {
-                    // WhatsApp Status / HD Video — cepat & otomatis <= 9.4 MB (aman di bawah batas 10 MB Status WA)
+                    // WhatsApp Status / HD Video — Full HD 1080p (<=45s), CRF 18 + VBV cap otomatis <= 9.4 MB
                     const targetBytes = 9.4 * 1024 * 1024;
                     const audioKbps = dur <= 30 ? 128 : 96;
                     const totalKbps = (targetBytes * 8) / 1000 / dur;
-                    const videoKbps = Math.max(400, Math.min(4500, Math.floor(totalKbps - audioKbps)));
-                    const maxrateKbps = Math.round(videoKbps * 1.1);
-                    const bufsizeKbps = Math.round(videoKbps * 1.5);
+                    const videoKbps = Math.max(500, Math.min(4800, Math.floor(totalKbps - audioKbps)));
+                    const bufsizeKbps = Math.round(videoKbps * 1.4);
 
                     const filters = buildScaleFilter(true);
                     if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
                         '-c:v', 'libx264',
-                        '-preset', 'ultrafast',
-                        '-b:v', `${videoKbps}k`,
-                        '-maxrate', `${maxrateKbps}k`,
+                        '-preset', 'superfast',
+                        '-crf', '18',
+                        '-maxrate', `${videoKbps}k`,
                         '-bufsize', `${bufsizeKbps}k`,
                         '-profile:v', 'high',
                         '-level', '4.0',
