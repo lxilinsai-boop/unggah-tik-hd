@@ -21,9 +21,7 @@ pub struct OptimizeOptions {
     #[serde(default)]
     pub platform: Platform,
     #[serde(default = "default_true")]
-    pub no_compress: bool,
-    #[serde(default = "default_true")]
-    pub upscale: bool,
+    pub hd_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -157,19 +155,30 @@ pub async fn optimize_video(
     info: &VideoInfo,
     opts: &OptimizeOptions,
 ) -> Result<(u32, u32), String> {
+    let hd = opts.hd_mode;
     let target_short = match opts.platform {
         Platform::Tiktok | Platform::Instagram => 1080,
-        Platform::Whatsapp => {
-            if opts.upscale {
-                1080
-            } else {
-                720
-            }
-        }
+        Platform::Whatsapp => if hd { 1080 } else { 720 },
     };
 
-    let (tw, th) = calc_target(info.width, info.height, target_short, opts.upscale);
+    let (tw, th) = calc_target(info.width, info.height, target_short, hd);
     let needs_resize = tw != info.width || th != info.height;
+
+    let build_filters = |force_fps30: bool| -> Vec<String> {
+        let mut f = Vec::new();
+        if needs_resize {
+            f.push(format!("scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int"));
+        }
+        if force_fps30 && info.fps > 30 {
+            f.push("fps=30".into());
+        }
+        if hd {
+            f.push("hqdn3d=1.5:1.5:6:6".into());
+            f.push("unsharp=5:5:0.9:3:3:0.3".into());
+            f.push("eq=contrast=1.05:saturation=1.08:brightness=0.01".into());
+        }
+        f
+    };
 
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -179,108 +188,72 @@ pub async fn optimize_video(
 
     match opts.platform {
         Platform::Tiktok => {
-            if opts.no_compress && !needs_resize && info.codec == "h264" {
-                // Stream copy murni — kualitas 100% asli
-                args.extend([
-                    "-c".into(),
-                    "copy".into(),
-                    "-movflags".into(),
-                    "+faststart".into(),
-                    "-metadata:s:v:0".into(),
-                    "handler_name=Lavc60.3.100 libx264".into(),
-                    "-metadata:s:a:0".into(),
-                    "handler_name=Lavc60.3.100 aac".into(),
-                    "-metadata".into(),
-                    "comment=".into(),
-                    "-metadata".into(),
-                    "encoder=".into(),
-                ]);
-            } else {
-                // TikTok HD Optimal: 1080p, bt709, H.264 High@4.1, 12-15 Mbps, AAC 256k 48kHz
-                let mut filters = Vec::new();
-                if needs_resize {
-                    filters.push(format!("scale={tw}:{th}:flags=lanczos"));
-                }
-                if info.fps > 60 {
-                    filters.push("fps=60".into());
-                }
-                if opts.no_compress {
-                    filters.push("unsharp=5:5:0.8:5:5:0.3".into());
-                }
-                if !filters.is_empty() {
-                    args.extend(["-vf".into(), filters.join(",")]);
-                }
-
-                let (crf, bv, maxrate, bufsize, preset) = if opts.no_compress {
-                    ("18", "12000k", "15000k", "15000k", "veryfast")
-                } else {
-                    ("21", "8000k", "10000k", "10000k", "fast")
-                };
-
-                args.extend([
-                    "-c:v".into(),
-                    "libx264".into(),
-                    "-preset".into(),
-                    preset.into(),
-                    "-crf".into(),
-                    crf.into(),
-                    "-b:v".into(),
-                    bv.into(),
-                    "-maxrate".into(),
-                    maxrate.into(),
-                    "-bufsize".into(),
-                    bufsize.into(),
-                    "-profile:v".into(),
-                    "high".into(),
-                    "-level".into(),
-                    "4.1".into(),
-                    "-pix_fmt".into(),
-                    "yuv420p".into(),
-                    "-colorspace".into(),
-                    "bt709".into(),
-                    "-color_primaries".into(),
-                    "bt709".into(),
-                    "-color_trc".into(),
-                    "bt709".into(),
-                    "-c:a".into(),
-                    "aac".into(),
-                    "-b:a".into(),
-                    "256k".into(),
-                    "-ar".into(),
-                    "48000".into(),
-                    "-ac".into(),
-                    "2".into(),
-                    "-movflags".into(),
-                    "+faststart".into(),
-                ]);
+            let mut filters = build_filters(false);
+            if info.fps > 60 {
+                filters.push("fps=60".into());
             }
-        }
-        Platform::Instagram => {
-            // Instagram Reels/Story HD: 1080p, 30fps stabil, 8-10 Mbps (sweet spot anti-blur IG), bt709, AAC 192k
-            let mut filters = Vec::new();
-            if needs_resize {
-                filters.push(format!("scale={tw}:{th}:flags=lanczos"));
+            if !filters.is_empty() {
+                args.extend(["-vf".into(), filters.join(",")]);
             }
-            if info.fps > 30 {
-                filters.push("fps=30".into());
-            }
-            filters.push("unsharp=5:5:0.6:5:5:0.2".into());
 
             args.extend([
-                "-vf".into(),
-                filters.join(","),
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
-                "veryfast".into(),
+                if hd { "medium" } else { "veryfast" }.into(),
                 "-crf".into(),
-                "19".into(),
-                "-b:v".into(),
-                "8000k".into(),
+                if hd { "18" } else { "22" }.into(),
+                "-maxrate".into(),
+                if hd { "15000k" } else { "8000k" }.into(),
+                "-bufsize".into(),
+                if hd { "15000k" } else { "8000k" }.into(),
+                "-x264-params".into(),
+                "aq-mode=2:aq-strength=1.0".into(),
+                "-profile:v".into(),
+                "high".into(),
+                "-level".into(),
+                "4.1".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+                "-colorspace".into(),
+                "bt709".into(),
+                "-color_primaries".into(),
+                "bt709".into(),
+                "-color_trc".into(),
+                "bt709".into(),
+                "-color_range".into(),
+                "tv".into(),
+                "-c:a".into(),
+                "aac".into(),
+                "-b:a".into(),
+                "256k".into(),
+                "-ar".into(),
+                "48000".into(),
+                "-ac".into(),
+                "2".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+            ]);
+        }
+        Platform::Instagram => {
+            let filters = build_filters(true);
+            if !filters.is_empty() {
+                args.extend(["-vf".into(), filters.join(",")]);
+            }
+
+            args.extend([
+                "-c:v".into(),
+                "libx264".into(),
+                "-preset".into(),
+                if hd { "medium" } else { "veryfast" }.into(),
+                "-crf".into(),
+                if hd { "19" } else { "22" }.into(),
                 "-maxrate".into(),
                 "10000k".into(),
                 "-bufsize".into(),
                 "10000k".into(),
+                "-x264-params".into(),
+                "aq-mode=2:aq-strength=1.0".into(),
                 "-profile:v".into(),
                 "high".into(),
                 "-level".into(),
@@ -293,6 +266,8 @@ pub async fn optimize_video(
                 "bt709".into(),
                 "-color_trc".into(),
                 "bt709".into(),
+                "-color_range".into(),
+                "tv".into(),
                 "-c:a".into(),
                 "aac".into(),
                 "-b:a".into(),
@@ -320,28 +295,24 @@ pub async fn optimize_video(
             let maxrate_kbps = ((video_kbps as f64) * 1.1).round() as u32;
             let bufsize_kbps = ((video_kbps as f64) * 1.5).round() as u32;
 
-            let mut filters = Vec::new();
-            if needs_resize {
-                filters.push(format!("scale={tw}:{th}:flags=lanczos"));
+            let filters = build_filters(true);
+            if !filters.is_empty() {
+                args.extend(["-vf".into(), filters.join(",")]);
             }
-            if info.fps > 30 {
-                filters.push("fps=30".into());
-            }
-            filters.push("unsharp=5:5:0.5:5:5:0.2".into());
 
             args.extend([
-                "-vf".into(),
-                filters.join(","),
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
-                "veryfast".into(),
+                if hd { "medium" } else { "veryfast" }.into(),
                 "-b:v".into(),
                 format!("{video_kbps}k"),
                 "-maxrate".into(),
                 format!("{maxrate_kbps}k"),
                 "-bufsize".into(),
                 format!("{bufsize_kbps}k"),
+                "-x264-params".into(),
+                "aq-mode=2:aq-strength=1.0".into(),
                 "-profile:v".into(),
                 "high".into(),
                 "-level".into(),
@@ -354,6 +325,8 @@ pub async fn optimize_video(
                 "bt709".into(),
                 "-color_trc".into(),
                 "bt709".into(),
+                "-color_range".into(),
+                "tv".into(),
                 "-c:a".into(),
                 "aac".into(),
                 "-b:a".into(),

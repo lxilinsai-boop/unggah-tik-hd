@@ -191,20 +191,14 @@
             </div>
         </div>
 
-        <!-- Toggle: No Compress -->
+        <!-- Toggle: Mode HD -->
         <div class="toggle-card">
-            <span class="toggle-title">🚀 No Compress HD Mode</span>
+            <div>
+                <div class="toggle-title">✨ Mode HD</div>
+                <div style="font-size:0.72rem; color:var(--muted); margin-top:3px;">Upscale 1080p • Denoise • Detail &amp; Warna HD</div>
+            </div>
             <label class="switch">
-                <input type="checkbox" id="noCompressToggle" checked>
-                <span class="slider"></span>
-            </label>
-        </div>
-
-        <!-- Toggle: Upscale 1080p -->
-        <div class="toggle-card">
-            <span class="toggle-title">📐 Upscale 1080p (Lanczos + Sharp)</span>
-            <label class="switch">
-                <input type="checkbox" id="upscaleToggle" checked>
+                <input type="checkbox" id="hdModeToggle" checked>
                 <span class="slider"></span>
             </label>
         </div>
@@ -524,97 +518,101 @@
                 const fileBuffer = new Uint8Array(await selectedFile.arrayBuffer());
                 await ff.writeFile(inputName, fileBuffer);
 
-                const noCompress = document.getElementById('noCompressToggle').checked;
-                const upscale = document.getElementById('upscaleToggle').checked;
+                const hdMode = document.getElementById('hdModeToggle').checked;
 
-                const targetShort = selectedPlatform === 'whatsapp' ? (upscale ? 1080 : 720) : 1080;
-                const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, upscale);
+                const targetShort = selectedPlatform === 'whatsapp' ? (hdMode ? 1080 : 720) : 1080;
+                const [tw, th] = calcTarget(videoMeta.width, videoMeta.height, targetShort, hdMode);
                 const needsResize = tw > 0 && th > 0 && (tw !== videoMeta.width || th !== videoMeta.height);
 
                 let args = ['-y', '-i', inputName];
 
-                if (selectedPlatform === 'tiktok') {
-                    if (noCompress && !needsResize && videoMeta.codec === 'h264') {
-                        args.push(
-                            '-c', 'copy',
-                            '-movflags', '+faststart',
-                            '-metadata:s:v:0', 'handler_name=Lavc60.3.100 libx264',
-                            '-metadata:s:a:0', 'handler_name=Lavc60.3.100 aac',
-                            '-metadata', 'comment=',
-                            '-metadata', 'encoder=',
-                            outputName
-                        );
-                    } else {
-                        const filters = [];
-                        if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
-                        if (noCompress) filters.push('unsharp=5:5:0.8:5:5:0.3');
-                        if (filters.length) args.push('-vf', filters.join(','));
-                        args.push(
-                            '-c:v', 'libx264',
-                            '-preset', noCompress ? 'ultrafast' : 'fast',
-                            '-crf', noCompress ? '18' : '21',
-                            '-b:v', noCompress ? '12000k' : '8000k',
-                            '-maxrate', noCompress ? '15000k' : '10000k',
-                            '-bufsize', noCompress ? '15000k' : '10000k',
-                            '-profile:v', 'high',
-                            '-level', '4.1',
-                            '-pix_fmt', 'yuv420p',
-                            '-colorspace', 'bt709',
-                            '-color_primaries', 'bt709',
-                            '-color_trc', 'bt709',
-                            '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2',
-                            '-movflags', '+faststart',
-                            outputName
+                // Filter Pro HD: Upscale Lanczos presisi tinggi + Denoise + Unsharp detail + Warna HD
+                const buildFilters = (forceFps30) => {
+                    const f = [];
+                    if (needsResize) {
+                        f.push(`scale=${tw}:${th}:flags=lanczos+accurate_rnd+full_chroma_int`);
+                    } else if (videoMeta.width > 0 && videoMeta.height > 0 && ((videoMeta.width % 2 !== 0) || (videoMeta.height % 2 !== 0))) {
+                        f.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+                    }
+                    if (forceFps30) f.push('fps=30');
+                    if (hdMode) {
+                        f.push(
+                            'hqdn3d=1.5:1.5:6:6',
+                            'unsharp=5:5:0.9:3:3:0.3',
+                            'eq=contrast=1.05:saturation=1.08:brightness=0.01'
                         );
                     }
-                } else if (selectedPlatform === 'instagram') {
-                    const filters = [];
-                    if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
-                    filters.push('fps=30', 'unsharp=5:5:0.6:5:5:0.2');
+                    return f;
+                };
+
+                if (selectedPlatform === 'tiktok') {
+                    const filters = buildFilters(false);
+                    if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
-                        '-vf', filters.join(','),
                         '-c:v', 'libx264',
-                        '-preset', 'ultrafast',
-                        '-crf', '19',
-                        '-b:v', '8000k',
+                        '-preset', hdMode ? 'fast' : 'veryfast',
+                        '-crf', hdMode ? '18' : '22',
+                        '-maxrate', hdMode ? '15000k' : '8000k',
+                        '-bufsize', hdMode ? '15000k' : '8000k',
+                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
+                        '-profile:v', 'high',
+                        '-level', '4.1',
+                        '-pix_fmt', 'yuv420p',
+                        '-colorspace', 'bt709',
+                        '-color_primaries', 'bt709',
+                        '-color_trc', 'bt709',
+                        '-color_range', 'tv',
+                        '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2',
+                        '-movflags', '+faststart',
+                        outputName
+                    );
+                } else if (selectedPlatform === 'instagram') {
+                    const filters = buildFilters(true);
+                    if (filters.length) args.push('-vf', filters.join(','));
+                    args.push(
+                        '-c:v', 'libx264',
+                        '-preset', hdMode ? 'fast' : 'veryfast',
+                        '-crf', hdMode ? '19' : '22',
                         '-maxrate', '10000k',
                         '-bufsize', '10000k',
+                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
                         '-profile:v', 'high',
                         '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
                         '-colorspace', 'bt709',
                         '-color_primaries', 'bt709',
                         '-color_trc', 'bt709',
+                        '-color_range', 'tv',
                         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName
                     );
                 } else {
-                    // WhatsApp Status / HD Video — target otomatis <= 9.5 MB (aman di bawah batas 10 MB Status WA)
+                    // WhatsApp Status / HD Video — target otomatis <= 9.4 MB (aman di bawah batas 10 MB Status WA)
                     const dur = videoMeta.duration && videoMeta.duration > 0 ? videoMeta.duration : 30;
-                    const targetBytes = 9.4 * 1024 * 1024; // 9.4 MB buffer aman di bawah 10 MB
+                    const targetBytes = 9.4 * 1024 * 1024;
                     const audioKbps = dur <= 30 ? 128 : 96;
                     const totalKbps = (targetBytes * 8) / 1000 / dur;
                     const videoKbps = Math.max(400, Math.min(4500, Math.floor(totalKbps - audioKbps)));
                     const maxrateKbps = Math.round(videoKbps * 1.1);
                     const bufsizeKbps = Math.round(videoKbps * 1.5);
 
-                    const filters = [];
-                    if (needsResize) filters.push(`scale=${tw}:${th}:flags=lanczos`);
-                    filters.push('fps=30', 'unsharp=5:5:0.5:5:5:0.2');
+                    const filters = buildFilters(true);
+                    if (filters.length) args.push('-vf', filters.join(','));
                     args.push(
-                        '-vf', filters.join(','),
                         '-c:v', 'libx264',
-                        '-preset', 'veryfast',
+                        '-preset', hdMode ? 'fast' : 'veryfast',
                         '-b:v', `${videoKbps}k`,
                         '-maxrate', `${maxrateKbps}k`,
                         '-bufsize', `${bufsizeKbps}k`,
+                        '-x264-params', 'aq-mode=2:aq-strength=1.0',
                         '-profile:v', 'high',
                         '-level', '4.0',
                         '-pix_fmt', 'yuv420p',
                         '-colorspace', 'bt709',
                         '-color_primaries', 'bt709',
                         '-color_trc', 'bt709',
+                        '-color_range', 'tv',
                         '-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '44100', '-ac', '2',
                         '-movflags', '+faststart',
                         outputName

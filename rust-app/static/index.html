@@ -137,17 +137,12 @@
         </div>
 
         <div class="toggle-card">
-            <span class="toggle-title">🚀 No Compress HD Mode</span>
+            <div>
+                <div class="toggle-title">✨ Mode HD</div>
+                <div style="font-size:0.72rem; color:var(--muted); margin-top:3px;">Upscale 1080p • Denoise • Detail &amp; Warna HD</div>
+            </div>
             <label class="switch">
-                <input type="checkbox" id="noCompressToggle" checked>
-                <span class="slider"></span>
-            </label>
-        </div>
-
-        <div class="toggle-card">
-            <span class="toggle-title">📐 Upscale 1080p (Lanczos + Sharp)</span>
-            <label class="switch">
-                <input type="checkbox" id="upscaleToggle" checked>
+                <input type="checkbox" id="hdModeToggle" checked>
                 <span class="slider"></span>
             </label>
         </div>
@@ -268,8 +263,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     platform: selectedPlatform,
-                    no_compress: document.getElementById('noCompressToggle').checked,
-                    upscale: document.getElementById('upscaleToggle').checked
+                    hd_mode: document.getElementById('hdModeToggle').checked
                 })
             });
             const data = await res.json();
