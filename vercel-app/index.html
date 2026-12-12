@@ -399,10 +399,16 @@
 
                 ffmpegLogBuffer = [];
                 captureLogs = true;
-                // Pakai PNG + scale 480px agar aman untuk semua pixel format (HEVC 10-bit, yuv420p, HDR, dll)
-                let code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                // Seek ke ~25% durasi (maks 3 detik) agar tidak mengambil frame awal hitam (fade-in)
+                const seekSec = videoMeta.duration && videoMeta.duration > 1.5
+                    ? Math.min(3, videoMeta.duration * 0.25).toFixed(1)
+                    : '1.0';
+                let code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'thumbnail=20,scale=480:-2', thumbName]);
                 if (code !== 0) {
-                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', thumbName]);
+                    code = await ff.exec(['-y', '-ss', seekSec, '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
+                }
+                if (code !== 0) {
+                    code = await ff.exec(['-y', '-i', probeName, '-frames:v', '1', '-vf', 'scale=480:-2', thumbName]);
                 }
                 captureLogs = false;
 
